@@ -1,4 +1,6 @@
 #include "core/Session.h"
+#include "renderer/HistoryThumbnail.h"
+#include <QSqlQuery>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -370,6 +372,34 @@ private slots:
         QTest::keyClick(window,Qt::Key_Up,Qt::AltModifier);
         QTRY_COMPARE(window->size(),encodedOrientation);
     }
+    void historyThumbnails() {
+        QTemporaryDir directory;
+        History history(directory.path());
+        HistoryThumbnail provider(history.databasePath());
+        const auto image=sample("bands.jpg"), video=sample("avc.mp4");
+        const auto photoVisit=history.record(image,{}), videoVisit=history.record(video,{});
+        QVERIFY(photoVisit && videoVisit);
+        for (const auto visit : {photoVisit,videoVisit}) {
+            const auto thumbnail=provider.requestImage(QString::number(visit),nullptr,{});
+            QVERIFY(!thumbnail.isNull());
+            QVERIFY(thumbnail.width()<=144 && thumbnail.height()<=144);
+            QVERIFY(thumbnail.pixelColor(thumbnail.width()/2,thumbnail.height()/4).red()>140);
+            QVERIFY(thumbnail.pixelColor(thumbnail.width()/2,thumbnail.height()*3/4).blue()>140);
+        }
+        const auto count=[&] {
+            for (const auto &name : QSqlDatabase::connectionNames()) {
+                const auto db=QSqlDatabase::database(name);
+                if (db.databaseName()!=history.databasePath()) continue;
+                QSqlQuery q("SELECT count(*) FROM history_thumbnails",db);
+                if (q.next()) return q.value(0).toInt();
+            }
+            return -1;
+        };
+        QCOMPARE(count(),2);
+        QVERIFY(history.remove(image)); QCOMPARE(count(),1);
+        QVERIFY(provider.requestImage(QString::number(photoVisit),nullptr,{}).isNull());
+        QVERIFY(history.clear()); QCOMPARE(count(),0);
+    }
     void scalingAndTransparency() {
         s->playlist.open({sample("bands.jpg")}); QVERIFY(ready(*s,"image"));
         s->settings.set("lockAspect",false); s->window->resize(180,180);
@@ -399,6 +429,9 @@ private slots:
     }
     void subtitlesAndAudio() {
         s->playlist.open({sample("tracks.mkv")}); QVERIFY(ready(*s,"video")); QTRY_COMPARE(s->player.tracks().size(),3);
+        // Exercise mpv track switching on machines without an audio endpoint.
+        QCOMPARE(mpv_set_property_string(s->player.handle(),"ao","null"),0);
+        s->playlist.open({sample("tracks.mkv")}); QVERIFY(ready(*s,"video"));
         s->player.selectTrack("audio",2);
         QTRY_VERIFY(([&]{for (const auto &t:s->player.tracks()) {
             auto m=t.toMap(); if (m["type"]=="audio" && m["id"]==2 && m["selected"].toBool()) return true;

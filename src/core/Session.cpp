@@ -1,5 +1,7 @@
 #include "Session.h"
 #include "renderer/MpvSurface.h"
+#include "renderer/HistoryThumbnail.h"
+#include <QQmlEngine>
 #include <QApplication>
 #include <QPalette>
 #include <QStandardPaths>
@@ -44,6 +46,7 @@ void configureApplication() {
 Session::Session(const QString &historyDirectory) : player(settings),window(std::make_unique<ViewerWindow>(settings)),
     history(historyDirectory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) : historyDirectory),
     media(settings,playlist,images,player,*window,history) {
+    window->engine()->addImageProvider("history",new HistoryThumbnail(history.databasePath()));
     auto *ctx=window->rootContext();
     ctx->setContextProperty("historyStore",&history);
     ctx->setContextProperty("viewer",window.get());

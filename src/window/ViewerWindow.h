@@ -41,5 +41,6 @@ private:
     QRect m_restore;
     QPoint m_fullscreenCenter;
     QRect m_dragBounds;
+    bool m_settingMediaGeometry = false;
     bool m_resizing = false;
 };

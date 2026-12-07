@@ -52,6 +52,8 @@ Window {
                 required property string name
                 required property string folder
                 required property string path
+                required property string preview
+                required property string extension
                 required property string time
                 width: list.width - 12
                 spacing: 0
@@ -61,6 +63,20 @@ Window {
                     Accessible.name: row.name + ", " + row.folder
                     onClicked: { panel.close(); media.openFromHistory(row.path) }
                     contentItem: RowLayout {
+                        spacing: 10
+                        Rectangle {
+                            Layout.preferredWidth: 56; Layout.preferredHeight: 40
+                            radius: 2; color: "#181a1b"; clip: true
+                            Image {
+                                id: thumb
+                                anchors.fill: parent; source: row.preview; asynchronous: true
+                                cache: false; fillMode: Image.PreserveAspectFit
+                            }
+                            Label {
+                                anchors.centerIn: parent; visible: thumb.status === Image.Error
+                                text: row.extension; color: "#b7b6b3"; font.pixelSize: 10
+                            }
+                        }
                         ColumnLayout {
                             spacing: 2; Layout.fillWidth: true
                             Label { text: row.name; elide: Text.ElideMiddle; Layout.fillWidth: true }

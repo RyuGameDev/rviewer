@@ -16,7 +16,7 @@ find_library(MPV_LIBRARY NAMES mpv libmpv HINTS "${MPV_ROOT}" PATH_SUFFIXES lib 
 add_library(viewer OBJECT
     src/core/History.cpp src/core/MediaController.cpp src/core/Playlist.cpp src/core/Session.cpp src/core/Settings.cpp
     src/platform/RuntimeReport.cpp
-    src/renderer/ImageLoader.cpp src/renderer/MpvController.cpp src/renderer/MpvSurface.cpp
+    src/renderer/HistoryThumbnail.cpp src/renderer/ImageLoader.cpp src/renderer/MpvController.cpp src/renderer/MpvSurface.cpp
     src/window/Geometry.cpp src/window/ViewerWindow.cpp)
 target_include_directories(viewer PUBLIC src "${MPV_INCLUDE_DIR}")
 target_link_libraries(viewer PUBLIC Qt6::Quick Qt6::Widgets Qt6::Concurrent Qt6::QuickControls2

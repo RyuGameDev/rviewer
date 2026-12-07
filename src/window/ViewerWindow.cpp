@@ -3,6 +3,7 @@
 #include "core/Settings.h"
 #include <QGuiApplication>
 #include <QScreen>
+#include <QScopedValueRollback>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QEnterEvent>
@@ -91,7 +92,10 @@ void ViewerWindow::applyMediaGeometry(bool original) {
         next = Geometry::place(target, 1, area, center, 1, false);
     }
     if (full()) m_restore = next;
-    else setGeometry(next);
+    else {
+        QScopedValueRollback<bool> settingGeometry(m_settingMediaGeometry,true);
+        setGeometry(next);
+    }
 }
 void ViewerWindow::applyPendingGeometry() {
     if (m_pendingOriginalSize.has_value()) applyMediaGeometry(*m_pendingOriginalSize);
@@ -185,6 +189,14 @@ bool ViewerWindow::nativeEvent(const QByteArray &type, void *data, qintptr *resu
         *result = 0;
         return true;
     }
+    case WM_WINDOWPOSCHANGING:
+        // DefWindowProc enforces space for a sizing frame even though WM_NCCALCSIZE
+        // makes this entire window client area. Preserve the computed media bounds.
+        if (m_settingMediaGeometry && !(reinterpret_cast<WINDOWPOS *>(msg->lParam)->flags & SWP_NOSIZE)) {
+            *result=0;
+            return true;
+        }
+        break;
     case WM_NCCALCSIZE:
         *result = 0; return true;
     case WM_NCHITTEST: {

@@ -18,9 +18,13 @@ History::History(const QString &directory)
     const QString collation;
 #endif
     QSqlQuery query(m_db);
+    if (!query.exec("PRAGMA foreign_keys=ON")) qWarning() << query.lastError();
     if (!query.exec("CREATE TABLE IF NOT EXISTS history (visit INTEGER PRIMARY KEY AUTOINCREMENT,"
                     "path TEXT " + collation + " UNIQUE NOT NULL, viewed INTEGER NOT NULL,"
                     "x INTEGER, y INTEGER, w INTEGER, h INTEGER, angle INTEGER)"))
+        qWarning() << query.lastError();
+    if (!query.exec("CREATE TABLE IF NOT EXISTS history_thumbnails (visit INTEGER PRIMARY KEY "
+                    "REFERENCES history(visit) ON DELETE CASCADE, png BLOB NOT NULL)"))
         qWarning() << query.lastError();
 }
 
@@ -65,7 +69,7 @@ History::View History::view(const QString &path) const {
 QVariantList History::entries() const {
     QSqlQuery query(m_db);
     QVariantList result;
-    if (!query.exec("SELECT path,viewed FROM history ORDER BY viewed DESC,visit DESC")) {
+    if (!query.exec("SELECT path,viewed,visit FROM history ORDER BY viewed DESC,visit DESC")) {
         emit storageError("Could not read viewing history.");
         return result;
     }
@@ -74,6 +78,7 @@ QVariantList History::entries() const {
         const QFileInfo file(query.value(0).toString());
         const auto viewed = QDateTime::fromMSecsSinceEpoch(query.value(1).toLongLong()).toLocalTime();
         result.append(QVariantMap{{"path",file.filePath()},{"name",file.fileName()},
+            {"preview","image://history/" + query.value(2).toString()},{"extension",file.suffix().toUpper()},
             {"folder",QDir::toNativeSeparators(file.absolutePath())},
             {"day",locale.toString(viewed.date(),QLocale::LongFormat)},
             {"time",locale.toString(viewed.time(),QLocale::ShortFormat)}});
