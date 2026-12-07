@@ -1,0 +1,401 @@
+#include "core/Session.h"
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QNativeGestureEvent>
+#include <QPointingDevice>
+#include <QQuickItem>
+#include <QScreen>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <clocale>
+#include <cmath>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <windowsx.h>
+#endif
+
+namespace {
+QString sample(const char *name) { return QDir(QStringLiteral(RV_MEDIA_DIR)).filePath(QString::fromUtf8(name)); }
+QImage displayed(Session &s) {
+    // Grabbing the desktop region also works for translucent layered windows on Windows.
+    QScreen *screen=s.window->screen();
+    const auto origin=s.window->mapToGlobal(QPoint())-screen->geometry().topLeft();
+    return screen->grabWindow(0,origin.x(),origin.y(),s.window->width(),s.window->height()).toImage();
+}
+bool ready(Session &s, const QString &kind) {
+    const bool finished = QTest::qWaitFor([&]{return s.media.kind()=="error" ||
+        (s.media.kind()==kind && !s.media.busy() && (kind!="video" || s.player.loaded()));},10000);
+    if (s.media.kind()=="error") qWarning().noquote()<<s.media.error();
+    return finished && s.media.kind()==kind && !s.media.busy() && (kind!="video" || s.player.loaded());
+}
+}
+class ViewerTests : public QObject {
+    Q_OBJECT
+private:
+    QTemporaryDir temp;
+    std::unique_ptr<Session> s;
+private slots:
+    void initTestCase() {
+        QVERIFY(temp.isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temp.path());
+        s=std::make_unique<Session>();
+        s->settings.set("hwdec","no"); s->settings.set("autoplay",false);
+        QVERIFY(s->show()); QVERIFY(QTest::qWaitForWindowExposed(s->window.get()));
+        s->window->requestActivate();
+        QVERIFY(s->window->flags().testFlag(Qt::FramelessWindowHint));
+    }
+    void images_data() {
+        QTest::addColumn<QString>("file"); QTest::addColumn<QSize>("size");
+        for (auto ext:{"jpg","bmp","tiff","webp"}) QTest::newRow(ext)<<("bands."+QString(ext))<<QSize(160,90);
+        QTest::newRow("PNG alpha")<<QString("portrait.png")<<QSize(90,160);
+        QTest::newRow("JPEG EXIF 6")<<QString("oriented.jpeg")<<QSize(90,160);
+        QTest::newRow("SVG")<<QString("shape.svg")<<QSize(120,80);
+        QTest::newRow("ICO")<<QString("image.ico")<<QSize(64,64);
+        QTest::newRow("large JPEG")<<QString("large.jpg")<<QSize(15000,400);
+    }
+    void images() {
+        QFETCH(QString,file); QFETCH(QSize,size);
+        s->playlist.open({sample(qPrintable(file))}); QVERIFY(ready(*s,"image"));
+        QCOMPARE(s->media.pixels(),size); QVERIFY(!s->images.frame().isNull());
+        QVERIFY(s->images.frame().width()<=4096);
+        if (file=="portrait.png") {
+            QCOMPARE(s->images.frame().pixelColor(85,85).alpha(),0);
+            QTRY_VERIFY(([&]{ const auto screen=displayed(*s);
+                return !screen.isNull() && screen.pixelColor(screen.width()/4,screen.height()/2).green()>90;
+            })());
+        }
+    }
+    void animatedGif() {
+        s->playlist.open({sample("animated.gif")}); QVERIFY(ready(*s,"image"));
+        const auto first=s->images.frame().pixelColor(0,0);
+        QTRY_VERIFY_WITH_TIMEOUT(s->images.frame().pixelColor(0,0)!=first,1500);
+    }
+    void photoPinchZoom() {
+        s->playlist.open({sample("bands.jpg")}); QVERIFY(ready(*s,"image"));
+        auto *image=s->window->rootObject()->findChild<QQuickItem *>("imageSurface"); QVERIFY(image);
+        const QRect geometry=s->window->geometry();
+        const QPointF anchor(geometry.width()*.25,geometry.height()*.25);
+        const QPointF originalPoint=image->mapFromScene(anchor);
+        const auto wheel=[&](int delta,Qt::KeyboardModifiers modifiers=Qt::ControlModifier) {
+            QWheelEvent event(anchor,s->window->mapToGlobal(anchor),{},{0,delta},Qt::NoButton,
+                              modifiers,Qt::NoScrollPhase,false);
+            QCoreApplication::sendEvent(s->window.get(),&event);
+        };
+        const auto bandColor=[&]{
+            const auto frame=displayed(*s);
+            return frame.isNull() ? QColor() : frame.pixelColor(frame.width()/4,frame.height()*5/8);
+        };
+        QTRY_VERIFY(bandColor().blue()>150);
+        wheel(480); QTRY_COMPARE(image->scale(),2.);
+        QVERIFY(QLineF(originalPoint,image->mapFromScene(anchor)).length()<1.1);
+        QCOMPARE(s->window->geometry(),geometry);
+        QTRY_VERIFY(bandColor().red()>150);
+        wheel(-960); QTRY_COMPARE(image->scale(),.5);
+        wheel(9600); QTRY_COMPARE(image->scale(),16.);
+        wheel(-9600); QTRY_COMPARE(image->scale(),.25);
+        QTest::keyClick(s->window.get(),Qt::Key_0,Qt::ControlModifier); QTRY_COMPARE(image->scale(),1.);
+        wheel(120,Qt::NoModifier); QTRY_VERIFY(s->window->width()>geometry.width()); QCOMPARE(image->scale(),1.);
+        s->window->fit(); s->window->toggleFullscreen(); QTRY_VERIFY(s->window->full());
+        const QRect fullGeometry=s->window->geometry();
+        const QPointF center(s->window->width()/2.,s->window->height()/2.);
+        QPointingDevice pad("Test touchpad",717,QInputDevice::DeviceType::TouchPad,
+                            QPointingDevice::PointerType::Finger,QInputDevice::Capability::Position,2,0);
+        const auto gesture=[&](Qt::NativeGestureType type,qreal delta) {
+            QNativeGestureEvent event(type,&pad,2,center,center,s->window->mapToGlobal(center),delta,{});
+            QCoreApplication::sendEvent(s->window.get(),&event);
+        };
+        gesture(Qt::BeginNativeGesture,0); gesture(Qt::ZoomNativeGesture,.5); gesture(Qt::EndNativeGesture,0);
+        QTRY_COMPARE(image->scale(),1.5); QCOMPARE(s->window->geometry(),fullGeometry);
+        s->playlist.open({sample("animated.gif")}); QVERIFY(ready(*s,"image")); QCOMPARE(image->scale(),1.);
+        s->playlist.open({sample("avc.mp4")}); QVERIFY(ready(*s,"video"));
+        gesture(Qt::BeginNativeGesture,0); gesture(Qt::ZoomNativeGesture,.5); gesture(Qt::EndNativeGesture,0);
+        QCOMPARE(image->scale(),1.);
+        s->window->toggleFullscreen(); QTRY_VERIFY(!s->window->full());
+    }
+#ifdef Q_OS_WIN
+    void touchpadWheelMessage() {
+        s->playlist.open({sample("bands.jpg")}); QVERIFY(ready(*s,"image"));
+        auto *image=s->window->rootObject()->findChild<QQuickItem *>("imageSurface"); QVERIFY(image);
+        const QRect before=s->window->geometry();
+        HWND hwnd=reinterpret_cast<HWND>(s->window->winId());
+        POINT anchor{40,23}; QVERIFY(ClientToScreen(hwnd,&anchor));
+        const LPARAM position=MAKELPARAM(anchor.x,anchor.y);
+        for (int i=0;i<4;++i) SendMessageW(hwnd,WM_MOUSEWHEEL,MAKEWPARAM(MK_CONTROL,30),position);
+        QTRY_VERIFY(std::abs(image->scale()-std::exp2(.25))<.0001);
+        SendMessageW(hwnd,WM_MOUSEWHEEL,MAKEWPARAM(MK_CONTROL,-120),position);
+        QTRY_VERIFY(std::abs(image->scale()-1.)<.0001);
+        QCOMPARE(s->window->geometry(),before);
+    }
+#endif
+    void navigationRotationAndFullscreen() {
+        QDir d(temp.filePath("gambar ü 日本")); QVERIFY(d.mkpath("."));
+        for (const char *name:{"image1.jpg","image2.jpg","image10.jpg"})
+            QVERIFY(QFile::copy(sample("bands.jpg"),d.filePath(name)));
+        s->playlist.open({d.filePath("image2.jpg")}); QVERIFY(ready(*s,"image"));
+        QTRY_COMPARE(s->playlist.count(),3); QCOMPARE(s->playlist.index(),1);
+        s->playlist.step(1); QCOMPARE(s->media.name(),QString("image10.jpg")); QVERIFY(ready(*s,"image"));
+        const QRect before=s->window->geometry();
+        QTest::keyClick(s->window.get(),Qt::Key_Right,Qt::AltModifier);
+        QTRY_COMPARE(s->media.angle(),90);
+        QCOMPARE(s->window->size(),before.size().transposed());
+        QVERIFY((s->window->geometry().center()-before.center()).manhattanLength()<=2);
+        QTest::keyClick(s->window.get(),Qt::Key_Up,Qt::AltModifier); QTRY_COMPARE(s->media.angle(),0);
+        const QRect restore=s->window->geometry();
+        s->window->toggleFullscreen(); QTRY_VERIFY(s->window->full());
+        s->window->toggleFullscreen(); QTRY_COMPARE(s->window->geometry(),restore);
+        s->window->wheel(1); QVERIFY(s->window->width()>before.width());
+        s->window->fit(); QCOMPARE(s->window->size(),before.size());
+        s->media.drop({QUrl::fromLocalFile(d.filePath("image1.jpg")),QUrl::fromLocalFile(sample("avc.mp4"))});
+        QCOMPARE(s->playlist.count(),2); s->playlist.step(1); QVERIFY(ready(*s,"video"));
+    }
+    void resizedWindowNavigation() {
+        auto *win=s->window.get();
+        const QString landscape=temp.filePath("landscape.png");
+        QImage photo(960,540,QImage::Format_RGB32);
+        photo.fill(Qt::darkCyan); QVERIFY(photo.save(landscape));
+        s->playlist.open({landscape,sample("portrait.png"),sample("main10.mkv"),sample("large.jpg"),sample("image.ico")});
+        QVERIFY(ready(*s,"image")); win->fit();
+        const QSize initial=win->size();
+        win->wheel(-8);
+        const QSize manual=win->size();
+        QVERIFY(manual.width()<initial.width());
+        const auto sizeMatches=[](QSize size,QSize expected) {
+            return std::abs(size.width()-expected.width())<=1 && std::abs(size.height()-expected.height())<=1;
+        };
+        const auto next=[&] { QTest::keyClick(win,Qt::Key_PageDown); };
+        next(); QVERIFY(ready(*s,"image")); QCOMPARE(s->media.name(),QString("portrait.png"));
+        QTRY_VERIFY(sizeMatches(win->size(),manual.transposed()));
+        auto *picture=win->rootObject()->findChild<QQuickItem *>("imageSurface"); QVERIFY(picture);
+        QTRY_VERIFY(sizeMatches(picture->size().toSize(),win->size()));
+        QTest::keyClick(win,Qt::Key_F11); QTRY_VERIFY(win->full());
+        QTest::qWait(50);
+        const QRect fullBounds=win->geometry();
+        next(); QVERIFY(ready(*s,"video")); QCOMPARE(win->geometry(),fullBounds); QVERIFY(win->full());
+        next(); QVERIFY(ready(*s,"image")); QCOMPARE(win->geometry(),fullBounds); QVERIFY(win->full());
+        QTest::keyClick(win,Qt::Key_PageUp); QVERIFY(ready(*s,"video")); QCOMPARE(win->geometry(),fullBounds);
+        QTest::keyClick(win,Qt::Key_F11); QTRY_VERIFY(!win->full()); QTRY_VERIFY(sizeMatches(win->size(),manual));
+        next(); QVERIFY(ready(*s,"image")); QCOMPARE(s->media.name(),QString("large.jpg"));
+        QTRY_COMPARE(win->width(),manual.width());
+        QVERIFY(std::abs(win->height()-qRound(manual.width()*400./15000))<=1);
+        next(); QVERIFY(ready(*s,"image")); QCOMPARE(s->media.name(),QString("image.ico"));
+        QTRY_COMPARE(win->width(),win->height());
+        QVERIFY(std::abs(win->width()-std::sqrt(double(manual.width())*manual.height()))<=1);
+        next(); QVERIFY(ready(*s,"image")); QCOMPARE(s->media.name(),QString("landscape.png"));
+        QTRY_VERIFY(sizeMatches(win->size(),manual));
+        win->showMinimized(); QTRY_COMPARE(win->visibility(),QWindow::Minimized);
+        s->playlist.step(1); QVERIFY(ready(*s,"image"));
+        win->showNormal(); QTRY_VERIFY(sizeMatches(win->size(),manual.transposed()));
+        s->playlist.step(-1); QVERIFY(ready(*s,"image")); QTRY_VERIFY(sizeMatches(win->size(),manual));
+        QTest::keyClick(win,Qt::Key_0,Qt::ControlModifier); QTRY_COMPARE(win->size(),initial);
+        next(); QVERIFY(ready(*s,"image"));
+        QTRY_COMPARE(win->size(),(QSizeF(90,160)/win->devicePixelRatio()).toSize());
+    }
+#ifdef Q_OS_WIN
+    void rememberNativeDrag() {
+        auto *win=s->window.get();
+        s->playlist.open({sample("bands.jpg"),sample("portrait.png"),sample("main10.mkv"),sample("large.jpg")});
+        QVERIFY(ready(*s,"image")); win->fit();
+        const HWND hwnd=reinterpret_cast<HWND>(win->winId());
+        const auto drag=[&](QSize physical) {
+            RECT bounds{}; QVERIFY(GetWindowRect(hwnd,&bounds));
+            SendMessageW(hwnd,WM_ENTERSIZEMOVE,0,0);
+            bounds.right=bounds.left+physical.width(); bounds.bottom=bounds.top+physical.height();
+            SendMessageW(hwnd,WM_SIZING,WMSZ_BOTTOMRIGHT,reinterpret_cast<LPARAM>(&bounds));
+            QVERIFY(SetWindowPos(hwnd,nullptr,0,0,bounds.right-bounds.left,bounds.bottom-bounds.top,
+                                 SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE));
+            SendMessageW(hwnd,WM_EXITSIZEMOVE,0,0);
+        };
+        drag({96,54});
+        const QSize manual=(QSizeF(96,54)/win->devicePixelRatio()).toSize();
+        QTRY_COMPARE(win->size(),manual);
+        s->playlist.step(1); QVERIFY(ready(*s,"image")); QTRY_COMPARE(win->size(),manual.transposed());
+        s->playlist.step(1); QVERIFY(ready(*s,"video")); QTRY_COMPARE(win->size(),manual);
+        s->playlist.step(1); QVERIFY(ready(*s,"image")); QVERIFY(win->height()<manual.height());
+        // A move or a cancelled edge drag on the panorama must not replace the reference.
+        SendMessageW(hwnd,WM_ENTERSIZEMOVE,0,0);
+        win->setPosition(win->position()+QPoint(4,3));
+        SendMessageW(hwnd,WM_EXITSIZEMOVE,0,0);
+        RECT proposed{}; QVERIFY(GetWindowRect(hwnd,&proposed));
+        SendMessageW(hwnd,WM_ENTERSIZEMOVE,0,0); proposed.right+=48;
+        SendMessageW(hwnd,WM_SIZING,WMSZ_RIGHT,reinterpret_cast<LPARAM>(&proposed));
+        SendMessageW(hwnd,WM_EXITSIZEMOVE,0,0);
+        s->playlist.step(1); QVERIFY(ready(*s,"image")); QTRY_COMPARE(win->size(),manual);
+        s->settings.set("lockAspect",false);
+        drag({190,145});
+        const QSize freeSize=(QSizeF(190,145)/win->devicePixelRatio()).toSize();
+        QTRY_COMPARE(win->size(),freeSize);
+        s->playlist.step(1); QVERIFY(ready(*s,"image")); QTRY_COMPARE(win->size(),freeSize);
+        s->playlist.step(1); QVERIFY(ready(*s,"video")); QTRY_COMPARE(win->size(),freeSize);
+        s->settings.set("lockAspect",true); win->fit();
+    }
+#endif
+    void longUnicodePath() {
+        QString folder=temp.path();
+        while (folder.size()<280) folder+="/Unicode 雪 with spaces 0123456789";
+        QVERIFY(QDir().mkpath(folder));
+        const QString file=folder+"/portrait.png";
+        QVERIFY(QFile::copy(sample("portrait.png"),file));
+        s->playlist.open({file}); QVERIFY(ready(*s,"image")); QCOMPARE(s->media.pixels(),QSize(90,160));
+        const QString clip=folder+"/movie.mkv";
+        QVERIFY(QFile::copy(sample("main10.mkv"),clip)); s->playlist.open({clip});
+        QVERIFY(ready(*s,"video"));
+    }
+    void videos_data() {
+        QTest::addColumn<QString>("file"); QTest::addColumn<QSize>("size");
+        for (const char *name:{"avc.mp4","hevc.mp4","main10.mkv","vp8.webm","vp9.webm","av1.mkv","part2.avi",
+                 "mpeg2.mpg","program.mpeg","flash.flv","windows.wmv","transport.ts","transport.m2ts","quicktime.mov","mobile.3gp","movie.m4v"})
+            QTest::newRow(name)<<QString(name)<<QSize(160,90);
+        QTest::newRow("rotation metadata")<<QString("rotated.mov")<<QSize(90,160);
+        QTest::newRow("sample aspect 2:1")<<QString("anamorphic.mp4")<<QSize(320,90);
+    }
+    void videos() {
+        QFETCH(QString,file); QFETCH(QSize,size);
+        s->playlist.open({sample(qPrintable(file))}); QVERIFY2(ready(*s,"video"),qPrintable(file));
+        QCOMPARE(s->media.pixels(),size);
+        auto *surface=s->window->rootObject()->findChild<QQuickItem *>("videoSurface");
+        QVERIFY(surface); QCOMPARE(surface->size(),s->window->rootObject()->size());
+        if (file!="rotated.mov") {
+            // Sample above the bottom overlay, inside the red upper half. Both a black FBO and inverted output fail.
+            QColor pixel;
+            bool rendered=QTest::qWaitFor([&] {
+                auto frame=displayed(*s); if (frame.isNull()) return false;
+                pixel=frame.pixelColor(frame.width()/8,std::max(1,frame.height()/16));
+                return pixel.red()>140 && pixel.blue()<100;
+            },3000);
+            QVERIFY2(rendered,qPrintable(QString("Upper-band pixel %1 at %2x%3").arg(pixel.name()).arg(s->window->width()).arg(s->window->height())));
+        }
+        QVERIFY(s->player.decoder().isEmpty() || s->player.decoder()=="no");
+    }
+    void transport() {
+        s->playlist.open({sample("avc.mp4")}); QVERIFY(ready(*s,"video"));
+        s->settings.set("hideDelay",400);
+        const auto geom=s->window->geometry();
+        auto *overlay=s->window->rootObject()->findChild<QQuickItem *>("videoControls");
+        auto *strip=s->window->rootObject()->findChild<QQuickItem *>("transport");
+        QVERIFY(overlay && strip); QTRY_VERIFY(s->player.paused());
+        s->player.seek(5,false); QTRY_VERIFY(std::abs(s->player.position()-5)<.3);
+        QTest::keyClick(s->window.get(),Qt::Key_Right); QTRY_VERIFY(std::abs(s->player.position()-35)<.3);
+        QTest::keyClick(s->window.get(),Qt::Key_Left); QTRY_VERIFY(std::abs(s->player.position()-25)<.3);
+        s->player.setVolume(33); QTRY_COMPARE(s->player.volume(),33.);
+        s->player.toggleMute(); QTRY_VERIFY(s->player.muted()); s->player.toggleMute();
+        s->player.setSpeed(1.5); QTRY_COMPARE(s->player.speed(),1.5);
+        QCursor::setPos(s->window->mapToGlobal(QPoint(4,4)));
+        QTest::mouseMove(s->window.get(),QPoint(4,4));
+        QTest::keyClick(s->window.get(),Qt::Key_Space); QTRY_VERIFY(!s->player.paused());
+        const bool hidden=QTest::qWaitFor([&]{return !strip->isEnabled();},3000);
+        QVERIFY2(hidden,qPrintable(QString("awake=%1 held=%2 hovered=%3 paused=%4")
+            .arg(overlay->property("awake").toBool()).arg(overlay->property("held").toBool())
+            .arg(overlay->property("overControl").toBool()).arg(s->player.paused())));
+        QTRY_VERIFY(strip->opacity()<.01); QCOMPARE(s->window->geometry(),geom);
+        QTest::mouseMove(s->window.get(),QPoint(16,16)); QTRY_VERIFY(strip->isEnabled());
+        s->player.togglePause(); QTRY_VERIFY(s->player.paused());
+        auto *timeline=s->window->rootObject()->findChild<QQuickItem *>("timeline");
+        QVERIFY(timeline && timeline->isEnabled());
+        const QPoint position=timeline->mapToScene({timeline->width()*.25,timeline->height()/2}).toPoint();
+        QTest::mouseClick(s->window.get(),Qt::LeftButton,Qt::NoModifier,position);
+        QTRY_VERIFY_WITH_TIMEOUT(std::abs(s->player.position()-12)<2,3000);
+        QCOMPARE(s->window->geometry(),geom);
+        s->settings.set("rememberPosition",true);
+        s->playlist.open({sample("portrait.png")}); QVERIFY(ready(*s,"image"));
+        s->playlist.open({sample("avc.mp4")}); QVERIFY(ready(*s,"video"));
+        QTRY_VERIFY(std::abs(s->player.position()-12)<2);
+        s->settings.set("rememberPosition",false);
+    }
+    void scalingAndTransparency() {
+        s->playlist.open({sample("bands.jpg")}); QVERIFY(ready(*s,"image"));
+        s->settings.set("lockAspect",false); s->window->resize(180,180);
+        auto *image=s->window->rootObject()->findChild<QQuickItem *>("imageSurface"); QVERIFY(image);
+        s->settings.set("scaling","fit"); QTRY_VERIFY(image->height()<104 && image->width()==180);
+        s->settings.set("scaling","fill"); QTRY_VERIFY(image->width()>310 && image->height()==180);
+        s->settings.set("scaling","stretch"); QTRY_COMPARE(image->size(),QSizeF(180,180));
+        s->settings.set("lockAspect",true);
+        s->playlist.open({sample("portrait.png")}); QVERIFY(ready(*s,"image"));
+        s->settings.set("background","solid");
+        QTRY_VERIFY(([&]{auto frame=displayed(*s); return !frame.isNull() &&
+            frame.pixelColor(frame.width()*3/4,frame.height()/2).rgb()==QColor("#282a2b").rgb();})());
+        s->settings.set("background","transparent");
+    }
+    void decoderPreferences_data() {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("automatic copy-back")<<QString("auto-copy");
+        QTest::newRow("preferred D3D11 copy-back")<<QString("d3d11va-copy");
+    }
+    void decoderPreferences() {
+        QFETCH(QString,mode);
+        s->settings.set("hwdec",mode); s->playlist.open({sample("main10.mkv")}); QVERIFY(ready(*s,"video"));
+        QTRY_VERIFY(([&]{auto frame=displayed(*s);return !frame.isNull() &&
+            frame.pixelColor(frame.width()/8,frame.height()/16).red()>140;})());
+        qInfo().noquote()<<"Requested"<<mode<<"; hwdec-current ="<<(s->player.decoder().isEmpty()?"none":s->player.decoder());
+        s->settings.set("hwdec","no");
+    }
+    void subtitlesAndAudio() {
+        s->playlist.open({sample("tracks.mkv")}); QVERIFY(ready(*s,"video")); QTRY_COMPARE(s->player.tracks().size(),3);
+        s->player.selectTrack("audio",2);
+        QTRY_VERIFY(([&]{for (const auto &t:s->player.tracks()) {
+            auto m=t.toMap(); if (m["type"]=="audio" && m["id"]==2 && m["selected"].toBool()) return true;
+        }return false;})());
+        s->player.addSubtitle(sample("captions.srt")); QTRY_COMPARE(s->player.tracks().size(),4);
+        s->media.drop({QUrl::fromLocalFile(sample("captions.ass"))}); QTRY_COMPARE(s->player.tracks().size(),5);
+    }
+    void failuresAndRapidReplacement() {
+        QFile bad(temp.filePath("broken.mp4")); QVERIFY(bad.open(QIODevice::WriteOnly)); bad.write("invalid"); bad.close();
+        s->playlist.open({bad.fileName()}); QTRY_COMPARE(s->media.kind(),QString("error")); QVERIFY(!s->media.error().isEmpty());
+        s->playlist.open({temp.filePath("missing.jpg")}); QCOMPARE(s->media.kind(),QString("error"));
+        for (int i=0;i<80;++i) {
+            s->playlist.open({sample(i%2?"main10.mkv":"animated.gif")});
+            QCoreApplication::processEvents();
+        }
+        s->playlist.open({sample("hevc.mp4")}); QVERIFY(ready(*s,"video"));
+        s->playlist.open({sample("portrait.png")}); QVERIFY(ready(*s,"image"));
+        QCOMPARE(s->images.frame().size(),QSize(90,160));
+    }
+    void repeatedDecodedFiles() {
+        auto footprint=[] {
+#ifdef Q_OS_LINUX
+            QFile status("/proc/self/status"); status.open(QIODevice::ReadOnly);
+            for (const QByteArray &line:status.readAll().split('\n'))
+                if (line.startsWith("VmRSS:")) return QString::fromLatin1(line.simplified())+"; descriptors "+
+                    QString::number(QDir("/proc/self/fd").entryList(QDir::AllEntries|QDir::NoDotAndDotDot).size());
+#elif defined(Q_OS_WIN)
+            DWORD handles=0; GetProcessHandleCount(GetCurrentProcess(),&handles);
+            return QString("Process handles %1").arg(handles);
+#endif
+            return QString{};
+        };
+        for (int cycle=0;cycle<30;++cycle) {
+            s->playlist.open({sample("main10.mkv")}); QVERIFY(ready(*s,"video"));
+            s->playlist.open({sample("large.jpg")}); QVERIFY(ready(*s,"image"));
+            if (cycle==4 || cycle==29) qInfo().noquote()<<"After"<<cycle+1<<"pairs:"<<footprint();
+        }
+    }
+    void preferences() {
+        s->settings.set("edgeWidth",999); QCOMPARE(s->settings.value("edgeWidth").toInt(),16);
+        s->settings.set("scaling","invalid"); QCOMPARE(s->settings.value("scaling").toString(),QString("fit"));
+        QVERIFY(!s->settings.setShortcut("fit","Ctrl+O").isEmpty());
+        QVERIFY(s->settings.setShortcut("fit","Ctrl+J").isEmpty());
+        Settings read; QCOMPARE(read.value("edgeWidth").toInt(),16);
+        QVERIFY(read.shortcuts()==s->settings.shortcuts());
+        s->settings.restoreDefaults(); QCOMPARE(s->settings.value("edgeWidth").toInt(),7);
+    }
+#ifdef Q_OS_WIN
+    void nativeHitTesting() {
+        HWND hwnd=reinterpret_cast<HWND>(s->window->winId()); RECT r{};
+        QVERIFY(GetWindowRect(hwnd,&r)); const int x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;
+        struct Point { int x,y,hit; };
+        for (auto p : {Point{r.left,y,HTLEFT}, {r.right-1,y,HTRIGHT}, {x,r.top,HTTOP}, {x,r.bottom-1,HTBOTTOM},
+             {r.left,r.top,HTTOPLEFT},{r.right-1,r.top,HTTOPRIGHT},{r.left,r.bottom-1,HTBOTTOMLEFT},
+             {r.right-1,r.bottom-1,HTBOTTOMRIGHT},{x,y,HTCLIENT}})
+            QCOMPARE(int(SendMessageW(hwnd,WM_NCHITTEST,0,MAKELPARAM(p.x,p.y))),p.hit);
+    }
+#endif
+    void cleanupTestCase() { s.reset(); }
+};
+int main(int argc,char **argv) {
+    configureGraphics(); QApplication app(argc,argv); std::setlocale(LC_NUMERIC,"C");
+    app.setQuitOnLastWindowClosed(false); configureApplication();
+    ViewerTests test; return QTest::qExec(&test,argc,argv);
+}
+#include "viewer_test.moc"

@@ -1,0 +1,26 @@
+#include <windows.h>
+101 ICON "../../assets/RViewer.ico"
+1 VERSIONINFO
+ FILEVERSION 1,3,0,0
+ PRODUCTVERSION 1,3,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "CompanyName", "RViewer Project\0"
+   VALUE "FileDescription", "RViewer media viewer\0"
+   VALUE "FileVersion", "1.3.0\0"
+   VALUE "InternalName", "RViewer\0"
+   VALUE "OriginalFilename", "RViewer.exe\0"
+   VALUE "ProductName", "RViewer\0"
+   VALUE "ProductVersion", "1.3.0\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
