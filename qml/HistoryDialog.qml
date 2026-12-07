@@ -10,6 +10,14 @@ Window {
     width: 480; height: 428
     minimumWidth: 320; minimumHeight: 200
     color: "#202224"
+    palette.window: color
+    palette.windowText: "#f1efeb"
+    palette.text: "#f1efeb"
+    palette.button: "#373a3c"
+    palette.buttonText: "#f1efeb"
+    palette.base: "#202224"
+    palette.highlight: "#6e5940"
+    palette.highlightedText: "#ffffff"
 
     ListModel { id: files }
     function present() {
