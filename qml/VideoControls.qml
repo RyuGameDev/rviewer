@@ -7,12 +7,13 @@ Item {
     property bool dragging: timeline.pressed || volume.pressed
     property bool held: player.paused || !player.loaded || dragging || menuOpen || overControl || compactMenu.opened
     readonly property bool overControl: timeline.hovered || volume.hovered || prevButton.hovered || backButton.hovered
-        || playButton.hovered || forwardButton.hovered || nextButton.hovered || moreButton.hovered || muteButton.hovered || fullButton.hovered
+        || historyButton.hovered || playButton.hovered || forwardButton.hovered || nextButton.hovered || moreButton.hovered || muteButton.hovered || fullButton.hovered
     property bool showing: awake || held
     property bool narrow: width < 430
-    property bool tiny: width < 188 || height < 68
+    readonly property bool tiny: width < 188 || height < 112
     property real inset: Math.min(14, width * 0.045)
     signal moreRequested()
+    signal historyRequested()
     function reveal() { awake=true; hideTimer.restart() }
     function stamp(seconds) {
         const s=Math.max(0,Math.floor(seconds || 0)), h=Math.floor(s/3600), m=Math.floor(s%3600/60)
@@ -66,6 +67,13 @@ Item {
                     IconButton { id: playButton; objectName: "playPause"; glyph: player.paused ? "play" : "pause"; description: player.paused ? "Play" : "Pause"; extent: transport.extent; onClicked: player.togglePause() }
                     IconButton { id: forwardButton; visible: !overlay.tiny; glyph: "forward"; description: "Forward 30 seconds"; extent: transport.extent; onClicked: player.seek(30,true) }
                     IconButton { id: nextButton; objectName: "nextMedia"; glyph: "next"; description: "Next media"; extent: transport.extent; enabled: playlist.count>1; onClicked: playlist.step(1) }
+                }
+                IconButton {
+                    id: historyButton; objectName: "transportHistory"
+                    visible: overlay.tiny
+                    anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                    glyph: "history"; description: "Viewing history"; extent: transport.extent
+                    onClicked: overlay.historyRequested()
                 }
                 IconButton {
                     id: moreButton; visible: overlay.tiny

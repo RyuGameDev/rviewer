@@ -134,9 +134,10 @@ Item {
             background: Rectangle { radius: 4; color: openButton.down ? "#d2b080" : (openButton.hovered ? "#f0d4ae" : "#e4be89") }
             implicitWidth: 104; implicitHeight: 32
         }
-        Button {
+        HistoryButton {
+            objectName: "homeHistory"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "History…"; flat: true; onClicked: historyPanel.present()
+            onClicked: historyPanel.present()
         }
     }
     Text {
@@ -147,6 +148,17 @@ Item {
         id: controls; objectName: "videoControls"; anchors.fill: parent; visible: root.isVideo
         menuOpen: contextMenu.opened || settingsWindow.visible || info.visible || historyPanel.visible
         onMoreRequested: contextMenu.popup()
+        onHistoryRequested: historyPanel.present()
+    }
+    HistoryButton {
+        objectName: "mediaHistory"
+        visible: !root.blank && !(root.isVideo && controls.tiny)
+        compact: root.width < 216 || root.height < 112
+        anchors.top: parent.top; anchors.right: parent.right
+        anchors.margins: Math.min(10, Math.floor(Math.min(root.width,root.height)/8))
+        width: Math.max(0,Math.min(implicitWidth,parent.width-2*anchors.margins))
+        height: Math.max(0,Math.min(implicitHeight,parent.height-2*anchors.margins))
+        onClicked: historyPanel.present()
     }
     HistoryDialog { id: historyPanel; transientParent: viewer }
     ContextMenu { id: contextMenu; onHistoryRequested: historyPanel.present(); onSettingsRequested: settingsWindow.present(); onInformationRequested: info.present() }

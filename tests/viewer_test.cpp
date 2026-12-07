@@ -49,6 +49,35 @@ private slots:
         s->window->requestActivate();
         QVERIFY(s->window->flags().testFlag(Qt::FramelessWindowHint));
     }
+    void homeHistoryButton() {
+        auto *win=s->window.get();
+        auto *button=win->rootObject()->findChild<QQuickItem *>("homeHistory");
+        QVERIFY(button && button->isVisible());
+        const QRectF bounds=button->mapRectToScene(button->boundingRect());
+        // Look for light lettering in the right half, excluding the icon and outline.
+        const auto hasText=[&] {
+            const QImage screen=displayed(*s);
+            if (screen.isNull()) return false;
+            const qreal scale=double(screen.width())/win->width();
+            const QRect label(qRound(bounds.center().x()*scale),qRound((bounds.top()+6)*scale),
+                              qRound((bounds.width()/2-8)*scale),qRound((bounds.height()-12)*scale));
+            const auto pixels=screen.copy(label);
+            int light=0;
+            for (int y=0;y<pixels.height();++y)
+                for (int x=0;x<pixels.width();++x)
+                    if (qGray(pixels.pixel(x,y))>180) ++light;
+            return light>=8;
+        };
+        QTRY_VERIFY(hasText());
+        QTest::mouseClick(win,Qt::LeftButton,Qt::NoModifier,bounds.center().toPoint());
+        QWindow *dialog=nullptr;
+        for (auto *window : QGuiApplication::topLevelWindows())
+            if (window->title()=="Viewing history") dialog=window;
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->isVisible());
+        dialog->close();
+        win->requestActivate();
+    }
     void images_data() {
         QTest::addColumn<QString>("file"); QTest::addColumn<QSize>("size");
         for (auto ext:{"jpg","bmp","tiff","webp"}) QTest::newRow(ext)<<("bands."+QString(ext))<<QSize(160,90);

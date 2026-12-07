@@ -92,7 +92,7 @@ If you provide Qt 6.8+ (`Core`, `Gui`, `Quick`, `Widgets`, `Concurrent`, `QuickC
 - Right-click for file location, path copying, window commands, settings, tracks, subtitles and speed. An external SRT or ASS file can also be dropped onto a playing video.
 - After installation, select RViewer through Explorer's **Open with** or **Settings → Apps → Default apps**. The installer defaults to the current user. The all-users installation option requests elevation.
 
-Open **Viewing history…** from the context menu, or **History…** from the empty viewer. Files are grouped by their most recent viewing date. Each row shows a small photo or video frame. Thumbnails are generated locally as you browse the list and removed with their history entries. Select one to restore its window position, size and rotation. **Open all** restores each file in its own window. Use **×** to forget one file or **Delete all…** to clear the list.
+Choose **History** below **Open files…** on the start screen or in the upper-right corner while viewing media. In a small window, look for the clock with a backward arrow. In compact video windows it sits at the left of the playback controls. Files are grouped by their most recent viewing date. Each row shows a small photo or video frame. Thumbnails are generated locally as you browse the list and removed with their history entries. Select one to restore its window position, size and rotation. **Open all** restores each file in its own window. Use **×** to forget one file or **Delete all…** to clear the list.
 
 The complete keyboard reference is in [SHORTCUTS.md](SHORTCUTS.md).
 
