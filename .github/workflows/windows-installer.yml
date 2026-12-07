@@ -8,12 +8,23 @@ jobs:
   installer:
     runs-on: windows-2022
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
     steps:
       - uses: actions/checkout@v4
       - name: Install Qt and libmpv
-        run: ./scripts/setup-dependencies.ps1
+        run: |
+          try { ./scripts/setup-dependencies.ps1 } catch {
+            Write-Output "::error::$($_.Exception.Message) at $($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber)"
+            throw
+          }
       - name: Build and test
-        run: ./scripts/build.ps1
+        run: |
+          try { ./scripts/build.ps1 } catch {
+            Write-Output "::error::$($_.Exception.Message) at $($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber)"
+            throw
+          }
       - name: Package and verify installation
         run: |
           ./scripts/package.ps1
