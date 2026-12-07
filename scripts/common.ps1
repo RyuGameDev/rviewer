@@ -22,13 +22,9 @@ function Enter-Msvc {
         if (-not (Test-Path $find)) { throw 'Install Visual Studio 2022 Build Tools with Desktop development with C++ and the Windows SDK.' }
         $vs = & $find -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
         if (-not $vs) { throw 'MSVC v143 x64 build tools were not found.' }
-        $dev = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
-        $lines = & $env:ComSpec /d /s /c ('"call "{0}" -arch=x64 -host_arch=x64 >nul && set"' -f $dev)
-        if ($LASTEXITCODE -ne 0) { throw 'The Visual Studio developer environment did not initialize.' }
-        foreach ($line in $lines) {
-            $i = $line.IndexOf('=')
-            if ($i -gt 0) { [Environment]::SetEnvironmentVariable($line.Substring(0,$i),$line.Substring($i+1),'Process') }
-        }
+        $dev = Join-Path $vs 'Common7\Tools\Launch-VsDevShell.ps1'
+        & $dev -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+        if (-not $env:VCToolsInstallDir) { throw 'The Visual Studio developer environment did not initialize.' }
     }
     $env:QTDIR = $Qt
     $env:QT_PLUGIN_PATH = "$Qt\plugins"
