@@ -13,19 +13,26 @@ jobs:
         shell: powershell
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - id: deps
+        uses: actions/cache/restore@v4
         with:
           path: |
             .deps/Qt
             .deps/libmpv-*.zip
           key: win-x64-msvc-deps-${{ hashFiles('scripts/setup-dependencies.ps1', 'scripts/common.ps1') }}
-          save-always: true
       - name: Install Qt and libmpv
         run: |
           try { ./scripts/setup-dependencies.ps1 } catch {
             Write-Output "::error::$($_.Exception.Message) at $($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber)"
             throw
           }
+      - uses: actions/cache/save@v4
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: |
+            .deps/Qt
+            .deps/libmpv-*.zip
+          key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Build and test
         run: |
           try { ./scripts/build.ps1 } catch {
@@ -39,6 +46,18 @@ jobs:
       - name: Report test diagnostics
         if: failure()
         run: |
+          $logs = "out/build/Testing/Temporary"
+          if (Test-Path "$logs/LastTestsFailed.log") {
+            Get-Content "$logs/LastTestsFailed.log" | ForEach-Object { Write-Output "::error::Failed suite $_" }
+            $failedTests = Select-String -Path "$logs/LastTest.log" -Pattern "Test Failed|Test timeout" -Context 12,0
+            foreach ($failure in $failedTests) {
+              Write-Output "::error::$($failure.Context.PreContext -join ' | ')"
+            }
+          }
+          if (Test-Path "out/build/runtime-report.json") {
+            $report = Get-Content -Raw "out/build/runtime-report.json" | ConvertFrom-Json
+            Write-Output "::notice::Missing runtime components: $($report.missing -join ', ')"
+          }
           Get-ChildItem out/build/Testing/Temporary/LastTest.log,out/staged-tests.txt -ErrorAction SilentlyContinue |
             Select-String -Pattern 'FAIL!|QFATAL|QWARN|(?i:failed|exception|error|OpenGL)' |
             Select-Object -First 45 |
