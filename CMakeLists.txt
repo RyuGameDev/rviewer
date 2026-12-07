@@ -8,19 +8,19 @@ set(CMAKE_AUTOMOC ON)
 if(WIN32 AND (NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "ARM"))
     message(FATAL_ERROR "Use the MSVC x64 toolchain for RViewer.")
 endif()
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Quick Widgets Concurrent QuickControls2 OpenGL Network)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Quick Widgets Concurrent QuickControls2 OpenGL Network Sql)
 set(MPV_ROOT "" CACHE PATH "Root of the extracted libmpv SDK")
 find_path(MPV_INCLUDE_DIR mpv/client.h HINTS "${MPV_ROOT}" PATH_SUFFIXES include REQUIRED)
 find_library(MPV_LIBRARY NAMES mpv libmpv HINTS "${MPV_ROOT}" PATH_SUFFIXES lib REQUIRED)
 
 add_library(viewer OBJECT
-    src/core/MediaController.cpp src/core/Playlist.cpp src/core/Session.cpp src/core/Settings.cpp
+    src/core/History.cpp src/core/MediaController.cpp src/core/Playlist.cpp src/core/Session.cpp src/core/Settings.cpp
     src/platform/RuntimeReport.cpp
     src/renderer/ImageLoader.cpp src/renderer/MpvController.cpp src/renderer/MpvSurface.cpp
     src/window/Geometry.cpp src/window/ViewerWindow.cpp)
 target_include_directories(viewer PUBLIC src "${MPV_INCLUDE_DIR}")
 target_link_libraries(viewer PUBLIC Qt6::Quick Qt6::Widgets Qt6::Concurrent Qt6::QuickControls2
-    Qt6::OpenGL Qt6::Network "${MPV_LIBRARY}")
+    Qt6::OpenGL Qt6::Network Qt6::Sql "${MPV_LIBRARY}")
 if(WIN32)
     target_compile_definitions(viewer PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     target_compile_options(viewer PUBLIC /utf-8 /permissive-)

@@ -12,16 +12,18 @@ Menu {
             }
         }
     }
+    signal historyRequested()
     signal settingsRequested()
     signal informationRequested()
     MenuItem { text: "Open files…"; onTriggered: media.openFiles() }
+    MenuItem { text: "Viewing history…"; onTriggered: menu.historyRequested() }
     Menu {
         title: "Navigate"; enabled: playlist.count>1
         MenuItem { text: "Previous media"; onTriggered: playlist.step(-1) }
         MenuItem { text: "Next media"; onTriggered: playlist.step(1) }
     }
     Menu {
-        title: "Rotate"; enabled: media.kind==="image"
+        title: "Rotate"; enabled: media.kind==="image" || media.kind==="video"
         MenuItem { text: "Rotate left"; onTriggered: media.rotate(-1) }
         MenuItem { text: "Rotate right"; onTriggered: media.rotate(1) }
         MenuItem { text: "Reset rotation"; onTriggered: media.rotate(0) }

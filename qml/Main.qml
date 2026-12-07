@@ -14,8 +14,8 @@ Item {
         case "rotateLeft": media.rotate(-1); break
         case "rotateRight": media.rotate(1); break
         case "rotateReset": media.rotate(0); break
-        case "left": isVideo ? player.seek(-10,true) : playlist.step(-1); break
-        case "right": isVideo ? player.seek(30,true) : playlist.step(1); break
+        case "left": playlist.step(-1); break
+        case "right": playlist.step(1); break
         case "previous": playlist.step(-1); break
         case "next": playlist.step(1); break
         case "pause": if (isVideo) player.togglePause(); break
@@ -74,7 +74,10 @@ Item {
         width: root.scaling==="stretch" ? w : iw*factor
         height: root.scaling==="stretch" ? h : ih*factor
     }
-    MpvSurface { id: video; objectName: "videoSurface"; anchors.fill: parent; visible: root.isVideo; source: player }
+    MpvSurface { id: video; objectName: "videoSurface"; anchors.centerIn: parent; visible: root.isVideo; source: player
+        rotation: media.angle
+        width: media.angle % 180 ? root.height : root.width
+        height: media.angle % 180 ? root.width : root.height }
     Connections {
         target: viewer
         function onPointerMoved() { if (root.isVideo) controls.reveal() }
@@ -105,7 +108,7 @@ Item {
         }
         PinchHandler {
             target: null
-            enabled: root.isImage && !contextMenu.opened && !settingsWindow.visible && !info.visible
+            enabled: root.isImage && !contextMenu.opened && !settingsWindow.visible && !info.visible && !historyPanel.visible
             acceptedDevices: PointerDevice.TouchPad | PointerDevice.TouchScreen
             onScaleChanged: delta => picture.zoomAt(delta, centroid.position)
         }
@@ -131,6 +134,10 @@ Item {
             background: Rectangle { radius: 4; color: openButton.down ? "#d2b080" : (openButton.hovered ? "#f0d4ae" : "#e4be89") }
             implicitWidth: 104; implicitHeight: 32
         }
+        Button {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "History…"; flat: true; onClicked: historyPanel.present()
+        }
     }
     Text {
         visible: media.busy; anchors.centerIn: parent; text: "Opening…"; color: "white"
@@ -138,10 +145,11 @@ Item {
     }
     VideoControls {
         id: controls; objectName: "videoControls"; anchors.fill: parent; visible: root.isVideo
-        menuOpen: contextMenu.opened || settingsWindow.visible || info.visible
+        menuOpen: contextMenu.opened || settingsWindow.visible || info.visible || historyPanel.visible
         onMoreRequested: contextMenu.popup()
     }
-    ContextMenu { id: contextMenu; onSettingsRequested: settingsWindow.present(); onInformationRequested: info.present() }
+    HistoryDialog { id: historyPanel; transientParent: viewer }
+    ContextMenu { id: contextMenu; onHistoryRequested: historyPanel.present(); onSettingsRequested: settingsWindow.present(); onInformationRequested: info.present() }
     SettingsDialog { id: settingsWindow; transientParent: viewer }
     MediaInformation { id: info; transientParent: viewer }
     Instantiator {
@@ -149,7 +157,7 @@ Item {
         delegate: Shortcut {
             required property var modelData
             sequence: modelData.key; context: Qt.WindowShortcut
-            enabled: !contextMenu.opened && !controls.dragging && !settingsWindow.visible && !info.visible && viewer.active
+            enabled: !contextMenu.opened && !controls.dragging && !settingsWindow.visible && !info.visible && !historyPanel.visible && viewer.active
             onActivated: root.action(modelData.id)
         }
     }

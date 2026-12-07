@@ -4,9 +4,9 @@
 |---|---|
 | Ctrl+O | Open one or more files in the current window |
 | Page Up / Page Down | Previous / next item, including mixed media |
-| Left / Right | Previous / next image, or seek −10 / +30 seconds in a video |
-| Alt+Left / Alt+Right | Rotate the displayed image 90° counterclockwise / clockwise |
-| Alt+Up | Restore the image's original viewing orientation |
+| Left / Right | Previous / next media file |
+| Alt+Left / Alt+Right | Rotate the displayed image or video 90° counterclockwise / clockwise |
+| Alt+Up | Restore the original viewing orientation |
 | Two-finger pinch / Ctrl+mouse wheel | Zoom the photo around the pointer, from 25% to 1600% of its fitted view |
 | Space | Play / pause, or replay after the end |
 | Up / Down | Adjust volume by five percentage points |

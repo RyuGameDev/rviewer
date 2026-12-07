@@ -41,7 +41,7 @@ private slots:
         QVERIFY(temp.isValid());
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temp.path());
-        s=std::make_unique<Session>();
+        s=std::make_unique<Session>(temp.path());
         s->settings.set("hwdec","no"); s->settings.set("autoplay",false);
         QVERIFY(s->show()); QVERIFY(QTest::qWaitForWindowExposed(s->window.get()));
         s->window->requestActivate();
@@ -270,15 +270,15 @@ private slots:
         QVERIFY(s->player.decoder().isEmpty() || s->player.decoder()=="no");
     }
     void transport() {
-        s->playlist.open({sample("avc.mp4")}); QVERIFY(ready(*s,"video"));
+        s->playlist.open({sample("avc.mp4"),sample("portrait.png")}); QVERIFY(ready(*s,"video"));
         s->settings.set("hideDelay",400);
         const auto geom=s->window->geometry();
         auto *overlay=s->window->rootObject()->findChild<QQuickItem *>("videoControls");
         auto *strip=s->window->rootObject()->findChild<QQuickItem *>("transport");
         QVERIFY(overlay && strip); QTRY_VERIFY(s->player.paused());
         s->player.seek(5,false); QTRY_VERIFY(std::abs(s->player.position()-5)<.3);
-        QTest::keyClick(s->window.get(),Qt::Key_Right); QTRY_VERIFY(std::abs(s->player.position()-35)<.3);
-        QTest::keyClick(s->window.get(),Qt::Key_Left); QTRY_VERIFY(std::abs(s->player.position()-25)<.3);
+        QTest::keyClick(s->window.get(),Qt::Key_Right); QVERIFY(ready(*s,"image"));
+        QTest::keyClick(s->window.get(),Qt::Key_Left); QVERIFY(ready(*s,"video"));
         s->player.setVolume(33); QTRY_COMPARE(s->player.volume(),33.);
         s->player.toggleMute(); QTRY_VERIFY(s->player.muted()); s->player.toggleMute();
         s->player.setSpeed(1.5); QTRY_COMPARE(s->player.speed(),1.5);
@@ -303,6 +303,72 @@ private slots:
         s->playlist.open({sample("avc.mp4")}); QVERIFY(ready(*s,"video"));
         QTRY_VERIFY(std::abs(s->player.position()-12)<2);
         s->settings.set("rememberPosition",false);
+    }
+    void centeredTransport_data() {
+        QTest::addColumn<QString>("file");
+        for (auto name: {"avc.mp4","rotated.mov","anamorphic.mp4"})
+            QTest::newRow(name) << QString(name);
+    }
+    void centeredTransport() {
+        QFETCH(QString,file);
+        s->playlist.open({sample(qPrintable(file)),sample("portrait.png")});
+        QVERIFY(ready(*s,"video"));
+        auto *window=s->window.get();
+        const auto root=window->rootObject();
+        auto *play=root->findChild<QQuickItem *>("playPause");
+        auto *prev=root->findChild<QQuickItem *>("previousMedia");
+        auto *next=root->findChild<QQuickItem *>("nextMedia");
+        QVERIFY(play && prev && next);
+        for (QSize size : {QSize(640,360),QSize(429,240),QSize(188,100),QSize(112,63),QSize(60,32),QSize(500,280)}) {
+            window->resize(size);
+            QTRY_VERIFY(std::abs(play->mapToScene(play->boundingRect().center()).x()-size.width()/2.)<=1);
+            for (auto *button : {prev,play,next}) {
+                QVERIFY(button->isVisible());
+                const QRectF bounds=button->mapRectToScene(button->boundingRect());
+                QVERIFY(QRectF(QPointF(),size).contains(bounds));
+            }
+        }
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,next->mapToScene(next->boundingRect().center()).toPoint());
+        QVERIFY(ready(*s,"image"));
+    }
+    void videoRotationAndHistory() {
+        QVERIFY(s->history.clear());
+        const auto clip=sample("avc.mp4"), photo=sample("portrait.png");
+        auto *window=s->window.get();
+        s->playlist.open({clip,photo}); QVERIFY(ready(*s,"video")); window->fit();
+        QTest::keyClick(window,Qt::Key_Right,Qt::AltModifier);
+        QTRY_COMPARE(s->media.angle(),90);
+        QVERIFY(window->height()>window->width());
+        // The top red band moves to the right while the overlay stays horizontal.
+        const auto rightBand=[&] {
+            const auto image=displayed(*s);
+            return image.isNull() ? QColor() : image.pixelColor(image.width()*3/4,image.height()/4);
+        };
+        QTRY_VERIFY(rightBand().red()>140 && rightBand().blue()<100);
+        window->setGeometry(40,70,144,256);
+        const QRect saved=window->geometry();
+        QTest::keyClick(window,Qt::Key_Right); QVERIFY(ready(*s,"image"));
+        History reader(temp.path());
+        QCOMPARE(reader.entries().size(),2);
+        QCOMPARE(reader.entries().first().toMap()["path"].toString(),photo);
+        QVERIFY(!reader.entries().first().toMap()["day"].toString().isEmpty());
+        QCOMPARE(reader.view(clip).bounds,saved);
+        QVERIFY(s->media.openFromHistory(clip)); QVERIFY(ready(*s,"video"));
+        QCOMPARE(window->geometry(),saved); QCOMPARE(s->media.angle(),90);
+        QCOMPARE(reader.entries().size(),2);
+        QCOMPARE(reader.entries().first().toMap()["path"].toString(),clip);
+        QTest::keyClick(window,Qt::Key_Up,Qt::AltModifier);
+        QTRY_COMPARE(s->media.angle(),0);
+        QVERIFY(reader.remove(clip));
+        s->media.saveHistoryView(); QCOMPARE(reader.entries().size(),1);
+        QVERIFY(reader.clear()); QVERIFY(s->history.entries().isEmpty());
+        s->playlist.open({sample("rotated.mov")}); QVERIFY(ready(*s,"video"));
+        window->fit();
+        const auto encodedOrientation=window->size();
+        QTest::keyClick(window,Qt::Key_Left,Qt::AltModifier);
+        QTRY_COMPARE(window->size(),encodedOrientation.transposed());
+        QTest::keyClick(window,Qt::Key_Up,Qt::AltModifier);
+        QTRY_COMPARE(window->size(),encodedOrientation);
     }
     void scalingAndTransparency() {
         s->playlist.open({sample("bands.jpg")}); QVERIFY(ready(*s,"image"));

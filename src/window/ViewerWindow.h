@@ -11,6 +11,8 @@ public:
     bool full() const { return visibility() == FullScreen; }
     void setMediaSize(QSize pixels);
     void savePosition();
+    QRect historyBounds() const;
+    void restoreHistoryBounds(QRect bounds);
     Q_INVOKABLE void fit(bool original = false);
     Q_INVOKABLE void wheel(double steps);
     Q_INVOKABLE void toggleFullscreen();

@@ -12,7 +12,7 @@ void configureApplication();
 
 class Session {
 public:
-    Session();
+    explicit Session(const QString &historyDirectory = {});
     ~Session();
     bool show();
     Settings settings;
@@ -20,5 +20,6 @@ public:
     ImageLoader images;
     MpvController player;
     std::unique_ptr<ViewerWindow> window;
+    History history;
     MediaController media;
 };

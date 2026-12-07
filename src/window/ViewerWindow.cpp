@@ -120,6 +120,22 @@ void ViewerWindow::toggleFullscreen() {
         showFullScreen();
     }
 }
+QRect ViewerWindow::historyBounds() const {
+    if (full()) return m_restore;
+    return visibility() == Windowed ? geometry() : QRect{};
+}
+void ViewerWindow::restoreHistoryBounds(QRect bounds) {
+    if (bounds.isEmpty()) return;
+    auto *target = QGuiApplication::screenAt(bounds.center());
+    if (!target) target = screen();
+    if (visibility() != Windowed) showNormal();
+    setScreen(target);
+    const auto area = target->availableGeometry();
+    const auto center = area.intersects(bounds) ? bounds.center() : area.center();
+    const auto next = Geometry::place(bounds.size(), 1, area, center, 1, false);
+    m_manualSize = next.size();
+    setGeometry(next);
+}
 void ViewerWindow::savePosition() { m_settings.saveCenter(full() ? m_restore.center() : geometry().center()); }
 void ViewerWindow::moveMedia() { if (!full()) startSystemMove(); }
 

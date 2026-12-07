@@ -5,7 +5,7 @@ $Deps = Join-Path $Project '.deps'
 $Output = Join-Path $Project 'out'
 $Build = Join-Path $Output 'build'
 $QtVersion = '6.8.3'
-$Qt = Join-Path $Deps "Qt$QtVersion\msvc2022_64"
+$Qt = Join-Path $Deps "Qt\$QtVersion\msvc2022_64"
 $Mpv = Join-Path $Deps 'mpv'
 $Publisher = 'RViewer Project'
 

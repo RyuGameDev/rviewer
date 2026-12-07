@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QQmlContext>
 #include <QTemporaryDir>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QtTest>
 #include <clocale>
@@ -103,6 +104,7 @@ int main(int argc, char **argv) {
         if (FAILED(hr)) qWarning("Open verb failed with HRESULT 0x%08lx",static_cast<unsigned long>(hr));
         return FAILED(hr) ? 1 : 0;
     }
+    QStandardPaths::setTestModeEnabled(true);
     QTemporaryDir temp;
     if (!temp.isValid()) return 1;
     QSettings::setDefaultFormat(QSettings::IniFormat);

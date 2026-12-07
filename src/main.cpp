@@ -23,6 +23,7 @@ int main(int argc,char **argv) {
         QMessageBox::critical(nullptr,"RViewer","The viewer interface could not load. Reinstall RViewer to restore its Qt runtime.");
         return 1;
     }
-    if (!args.isEmpty()) viewer.playlist.open(args);
+    if (args.size()==2 && args.first()=="--from-history") viewer.media.openFromHistory(args.last());
+    else if (!args.isEmpty()) viewer.playlist.open(args);
     return app.exec();
 }

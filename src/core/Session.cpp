@@ -2,6 +2,7 @@
 #include "renderer/MpvSurface.h"
 #include <QApplication>
 #include <QPalette>
+#include <QStandardPaths>
 #include <QIcon>
 #include <QImageReader>
 #include <QQmlContext>
@@ -40,9 +41,11 @@ void configureApplication() {
     SetCurrentProcessExplicitAppUserModelID(L"RViewer.Viewer");
 #endif
 }
-Session::Session() : player(settings),window(std::make_unique<ViewerWindow>(settings)),
-    media(settings,playlist,images,player,*window) {
+Session::Session(const QString &historyDirectory) : player(settings),window(std::make_unique<ViewerWindow>(settings)),
+    history(historyDirectory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) : historyDirectory),
+    media(settings,playlist,images,player,*window,history) {
     auto *ctx=window->rootContext();
+    ctx->setContextProperty("historyStore",&history);
     ctx->setContextProperty("viewer",window.get());
     ctx->setContextProperty("media",&media);
     ctx->setContextProperty("prefs",&settings);
@@ -59,6 +62,7 @@ bool Session::show() {
     return true;
 }
 Session::~Session() {
+    media.saveHistoryView();
     window->savePosition(); player.savePosition();
     // Destroy the render thread and its GL context while the client and all QML bindings still exist.
     window.reset();

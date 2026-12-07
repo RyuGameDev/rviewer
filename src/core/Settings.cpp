@@ -21,7 +21,7 @@ const QList<Option> options = {
 struct Binding { const char *id, *label, *key; };
 constexpr Binding bindings[] = {
     {"rotateLeft","Rotate left","Alt+Left"},{"rotateRight","Rotate right","Alt+Right"},{"rotateReset","Reset rotation","Alt+Up"},
-    {"left","Previous image / back 10 s","Left"},{"right","Next image / forward 30 s","Right"},
+    {"left","Previous media (arrow)","Left"},{"right","Next media (arrow)","Right"},
     {"previous","Previous media","PgUp"},{"next","Next media","PgDown"},{"pause","Play / pause","Space"},
     {"louder","Volume up","Up"},{"quieter","Volume down","Down"},{"mute","Mute","M"},
     {"fullscreen","Fullscreen","F11"},{"escape","Exit fullscreen / close","Esc"},{"open","Open files","Ctrl+O"},

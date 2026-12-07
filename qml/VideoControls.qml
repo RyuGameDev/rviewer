@@ -45,7 +45,7 @@ Item {
 
             SeekBar {
                 id: timeline; objectName: "timeline"
-                width: parent.width; height: overlay.height < 30 ? 0 : 20
+                width: parent.width; height: overlay.height < 44 ? 0 : 20
                 visible: height > 0
                 from: 0; to: Math.max(0.01,player.duration)
                 enabled: player.loaded && player.duration > 0
@@ -58,21 +58,24 @@ Item {
                 id: transport
                 anchors.top: timeline.bottom
                 width: parent.width; height: Math.min(32,Math.max(1,strip.height-timeline.height))
+                readonly property int extent: Math.max(1,Math.min(height,Math.floor(width / 5)))
                 Row {
-                    id: primary
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.horizontalCenter: overlay.narrow ? parent.horizontalCenter : undefined
-                    property real buttonSize: Math.max(1,Math.min(parent.height, overlay.tiny ? parent.width/2 : parent.width/5))
-                    IconButton { id: prevButton; visible: !overlay.tiny; glyph: "previous"; description: "Previous media"; extent: primary.buttonSize; enabled: playlist.count>1; onClicked: playlist.step(-1) }
-                    IconButton { id: backButton; visible: !overlay.tiny; glyph: "back"; description: "Back 10 seconds"; extent: primary.buttonSize; onClicked: player.seek(-10,true) }
-                    IconButton { id: playButton; objectName: "playPause"; glyph: player.paused ? "play" : "pause"; description: player.paused ? "Play" : "Pause"; extent: primary.buttonSize; onClicked: player.togglePause() }
-                    IconButton { id: forwardButton; visible: !overlay.tiny; glyph: "forward"; description: "Forward 30 seconds"; extent: primary.buttonSize; onClicked: player.seek(30,true) }
-                    IconButton { id: nextButton; visible: !overlay.tiny; glyph: "next"; description: "Next media"; extent: primary.buttonSize; enabled: playlist.count>1; onClicked: playlist.step(1) }
-                    IconButton { id: moreButton; visible: overlay.tiny; glyph: "more"; description: "Playback controls"; extent: primary.buttonSize; onClicked: compactMenu.popup() }
+                    anchors.centerIn: parent
+                    IconButton { id: prevButton; objectName: "previousMedia"; glyph: "previous"; description: "Previous media"; extent: transport.extent; enabled: playlist.count>1; onClicked: playlist.step(-1) }
+                    IconButton { id: backButton; visible: !overlay.tiny; glyph: "back"; description: "Back 10 seconds"; extent: transport.extent; onClicked: player.seek(-10,true) }
+                    IconButton { id: playButton; objectName: "playPause"; glyph: player.paused ? "play" : "pause"; description: player.paused ? "Play" : "Pause"; extent: transport.extent; onClicked: player.togglePause() }
+                    IconButton { id: forwardButton; visible: !overlay.tiny; glyph: "forward"; description: "Forward 30 seconds"; extent: transport.extent; onClicked: player.seek(30,true) }
+                    IconButton { id: nextButton; objectName: "nextMedia"; glyph: "next"; description: "Next media"; extent: transport.extent; enabled: playlist.count>1; onClicked: playlist.step(1) }
+                }
+                IconButton {
+                    id: moreButton; visible: overlay.tiny
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    glyph: "more"; description: "Playback controls"; extent: transport.extent
+                    onClicked: compactMenu.popup()
                 }
                 Text {
                     visible: !overlay.narrow
-                    anchors.left: primary.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                     text: overlay.stamp(timeline.pressed ? timeline.value : player.position)+"  /  "+overlay.stamp(player.duration)
                     color: "#f4f3f1"; font.pixelSize: 11
                 }

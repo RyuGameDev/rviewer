@@ -59,7 +59,7 @@ Use `.\scripts\package.ps1 -Iscc 'C:\path\to\ISCC.exe'` for a custom Inno Setup 
 
 ### Manual CMake build (using custom or pre-installed libraries)
 
-If you provide Qt 6.8+ (`Core`, `Gui`, `Quick`, `Widgets`, `Concurrent`, `QuickControls2`, `OpenGL`, `Network`, and `Test` when `BUILD_TESTING=ON`) and the `libmpv` SDK yourself, open an **x64 Native Tools Command Prompt for VS 2022** (or initialize MSVC x64 with `VsDevCmd.bat -arch=x64 -host_arch=x64`) and configure CMake directly:
+If you provide Qt 6.8+ (`Core`, `Gui`, `Quick`, `Widgets`, `Concurrent`, `QuickControls2`, `OpenGL`, `Network`, `Sql` with the SQLite plugin, and `Test` when `BUILD_TESTING=ON`) and the `libmpv` SDK yourself, open an **x64 Native Tools Command Prompt for VS 2022** (or initialize MSVC x64 with `VsDevCmd.bat -arch=x64 -host_arch=x64`) and configure CMake directly:
 
 - Using the `windows-release` preset (expects `QTDIR` and `.deps/mpv`):
 
@@ -87,10 +87,12 @@ If you provide Qt 6.8+ (`Core`, `Gui`, `Quick`, `Widgets`, `Concurrent`, `QuickC
 - Start RViewer, drop files onto it or press **Ctrl+O**. A single file creates a naturally sorted browsing list from its directory. Multiple selected files form their own list.
 - Double-clicking another file in Explorer opens a separate viewer. To browse a particular set together, select the files and press **Enter** once. Each viewer has its own playlist, playback, zoom and window size. **Ctrl+O** opens files in the current viewer.
 - From the command line, pass one or more quoted filenames, for example `RViewer.exe "D:\Media\photo 2.jpg" "D:\Media\clip.mkv"`.
-- **Page Up** and **Page Down** move between files. **Alt+Left** and **Alt+Right** rotate images after EXIF orientation. **Ctrl+0** fits the current monitor and **Ctrl+1** displays original physical size.
+- **Left / Right** or **Page Up / Page Down** move between images and videos. **Alt+Left / Alt+Right** rotate either media type in quarter turns. **Ctrl+0** fits the current monitor and **Ctrl+1** displays original physical size.
 - The video overlay supports accurate seeking, time previews, volume and fullscreen. Narrow windows rearrange the controls. Very small windows put secondary actions under **More**.
 - Right-click for file location, path copying, window commands, settings, tracks, subtitles and speed. An external SRT or ASS file can also be dropped onto a playing video.
 - After installation, select RViewer through Explorer's **Open with** or **Settings → Apps → Default apps**. The installer defaults to the current user. The all-users installation option requests elevation.
+
+Open **Viewing history…** from the context menu, or **History…** from the empty viewer. Files are grouped by their most recent viewing date. Select one to restore its window position, size and rotation. **Open all** restores each file in its own window. Use **×** to forget one file or **Delete all…** to clear the list.
 
 The complete keyboard reference is in [SHORTCUTS.md](SHORTCUTS.md).
 

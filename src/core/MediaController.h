@@ -1,4 +1,6 @@
 #pragma once
+#include "History.h"
+#include <QTimer>
 #include <QObject>
 #include <QSize>
 #include <QUrl>
@@ -18,7 +20,7 @@ class MediaController : public QObject {
     Q_PROPERTY(QSize pixels READ pixels NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
 public:
-    MediaController(Settings &, Playlist &, ImageLoader &, MpvController &, ViewerWindow &);
+    MediaController(Settings &, Playlist &, ImageLoader &, MpvController &, ViewerWindow &, History &);
     QString kind() const { return m_kind; }
     QString path() const { return m_path; }
     QString name() const;
@@ -26,6 +28,9 @@ public:
     int angle() const { return m_angle; }
     QSize pixels() const { return m_pixels; }
     bool busy() const { return m_busy; }
+    void saveHistoryView();
+    Q_INVOKABLE bool openFromHistory(const QString &path);
+    Q_INVOKABLE void openAllHistory();
     Q_INVOKABLE void openFiles();
     Q_INVOKABLE void drop(const QList<QUrl> &urls);
     Q_INVOKABLE void rotate(int quarterTurns);
@@ -46,6 +51,10 @@ private:
     ImageLoader &m_images;
     MpvController &m_player;
     ViewerWindow &m_window;
+    History &m_history;
+    qint64 m_visit = 0;
+    QTimer m_saveTimer;
+    History::View m_restoreView;
     QString m_kind="empty", m_path, m_error;
     QSize m_pixels;
     int m_angle=0;
