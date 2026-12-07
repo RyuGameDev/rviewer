@@ -13,6 +13,13 @@ jobs:
         shell: powershell
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .deps/Qt
+            .deps/libmpv-*.zip
+          key: win-x64-msvc-deps-${{ hashFiles('scripts/setup-dependencies.ps1', 'scripts/common.ps1') }}
+          save-always: true
       - name: Install Qt and libmpv
         run: |
           try { ./scripts/setup-dependencies.ps1 } catch {
@@ -29,6 +36,13 @@ jobs:
         run: |
           ./scripts/package.ps1
           ./scripts/verify-windows.ps1 -Installer ./out/RViewer-Setup-x64.exe
+      - name: Report test diagnostics
+        if: failure()
+        run: |
+          Get-ChildItem out/build/Testing/Temporary/LastTest.log,out/staged-tests.txt -ErrorAction SilentlyContinue |
+            Select-String -Pattern 'FAIL!|QFATAL|QWARN|(?i:failed|exception|error|OpenGL)' |
+            Select-Object -First 45 |
+            ForEach-Object { Write-Output "::error::$($_.Line)" }
       - uses: actions/upload-artifact@v4
         with:
           name: RViewer-Windows-x64
