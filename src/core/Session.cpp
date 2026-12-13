@@ -13,9 +13,14 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <shobjidl.h>
+#include <wrl/wrappers/corewrappers.h>
 #endif
 
 void configureGraphics() {
+#ifdef Q_OS_WIN
+    // Keep WinRT alive until Qt has released its cached factories, even after mpv audio stops.
+    static Microsoft::WRL::Wrappers::RoInitializeWrapper runtime(RO_INIT_SINGLETHREADED);
+#endif
     QCoreApplication::setOrganizationName("RViewer");
     QCoreApplication::setApplicationName("RViewer");
     QCoreApplication::setApplicationVersion("1.3.0");
@@ -65,7 +70,7 @@ bool Session::show() {
     return true;
 }
 Session::~Session() {
-    media.saveHistoryView();
+    media.finishHistory();
     window->savePosition(); player.savePosition();
     // Destroy the render thread and its GL context while the client and all QML bindings still exist.
     window.reset();

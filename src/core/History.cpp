@@ -7,6 +7,19 @@
 #include <QSqlQuery>
 #include <QUuid>
 
+namespace {
+// Match the local calendar dates shown in the list, including 23- and 25-hour days.
+bool bindDay(QSqlQuery &query, const QString &day) {
+    const auto date = QDate::fromString(day, Qt::ISODate);
+    const auto start = date.startOfDay();
+    const auto end = date.addDays(1).startOfDay();
+    if (!start.isValid() || !end.isValid()) return false;
+    query.addBindValue(start.toMSecsSinceEpoch());
+    query.addBindValue(end.toMSecsSinceEpoch());
+    return true;
+}
+}
+
 History::History(const QString &directory)
     : m_db(QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString())) {
     m_db.setDatabaseName(QDir(directory).filePath("history.sqlite"));
@@ -36,40 +49,36 @@ History::~History() {
 
 qint64 History::record(const QString &path, View view) {
     QSqlQuery query(m_db);
-    // A new visit ID prevents an older open window from overwriting or reviving this entry.
-    query.prepare("INSERT OR REPLACE INTO history(path,viewed,x,y,w,h,angle) VALUES(?,?,?,?,?,?,?)");
+    // Closing a viewer must not revive an entry deleted while it was open.
+    query.prepare("INSERT OR REPLACE INTO history(path,viewed,x,y,w,h,angle) "
+                  "SELECT ?,?,?,?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM history WHERE visit=?)");
     query.addBindValue(path);
     query.addBindValue(QDateTime::currentMSecsSinceEpoch());
     for (int value : {view.bounds.x(),view.bounds.y(),view.bounds.width(),view.bounds.height(),view.angle})
         query.addBindValue(value);
-    if (query.exec()) return query.lastInsertId().toLongLong();
+    query.addBindValue(view.visit);
+    query.addBindValue(view.visit);
+    if (query.exec()) return query.numRowsAffected() ? query.lastInsertId().toLongLong() : 0;
     emit storageError("Could not save viewing history.");
     return 0;
 }
 
-void History::updateView(qint64 visit, View view) {
-    if (!visit || view.bounds.isEmpty()) return;
-    QSqlQuery query(m_db);
-    query.prepare("UPDATE history SET x=?,y=?,w=?,h=?,angle=? WHERE visit=?");
-    for (int value : {view.bounds.x(),view.bounds.y(),view.bounds.width(),view.bounds.height(),view.angle})
-        query.addBindValue(value);
-    query.addBindValue(visit);
-    if (!query.exec()) emit storageError("Could not save the window position.");
-}
-
 History::View History::view(const QString &path) const {
     QSqlQuery query(m_db);
-    query.prepare("SELECT x,y,w,h,angle FROM history WHERE path=?");
+    query.prepare("SELECT x,y,w,h,angle,visit FROM history WHERE path=?");
     query.addBindValue(path);
     if (!query.exec() || !query.next()) return {};
     return {{query.value(0).toInt(),query.value(1).toInt(),query.value(2).toInt(),query.value(3).toInt()},
-            query.value(4).toInt()};
+            query.value(4).toInt(),query.value(5).toLongLong()};
 }
 
-QVariantList History::entries() const {
+QVariantList History::entries(const QString &day) const {
     QSqlQuery query(m_db);
     QVariantList result;
-    if (!query.exec("SELECT path,viewed,visit FROM history ORDER BY viewed DESC,visit DESC")) {
+    QString sql = "SELECT path,viewed,visit FROM history";
+    if (!day.isEmpty()) sql += " WHERE viewed>=? AND viewed<?";
+    if (!query.prepare(sql + " ORDER BY viewed DESC,visit DESC") ||
+        (!day.isEmpty() && !bindDay(query,day)) || !query.exec()) {
         emit storageError("Could not read viewing history.");
         return result;
     }
@@ -80,10 +89,14 @@ QVariantList History::entries() const {
         result.append(QVariantMap{{"path",file.filePath()},{"name",file.fileName()},
             {"preview","image://history/" + query.value(2).toString()},{"extension",file.suffix().toUpper()},
             {"folder",QDir::toNativeSeparators(file.absolutePath())},
-            {"day",locale.toString(viewed.date(),QLocale::LongFormat)},
+            {"day",viewed.date().toString(Qt::ISODate)},
             {"time",locale.toString(viewed.time(),QLocale::ShortFormat)}});
     }
     return result;
+}
+
+QString History::dayLabel(const QString &day) const {
+    return QLocale().toString(QDate::fromString(day,Qt::ISODate),QLocale::LongFormat);
 }
 
 bool History::remove(const QString &path) {
@@ -92,6 +105,14 @@ bool History::remove(const QString &path) {
     query.addBindValue(path);
     if (query.exec()) return true;
     emit storageError("Could not remove the history entry.");
+    return false;
+}
+
+bool History::clearDay(const QString &day) {
+    QSqlQuery query(m_db);
+    if (query.prepare("DELETE FROM history WHERE viewed>=? AND viewed<?") &&
+        bindDay(query,day) && query.exec()) return true;
+    emit storageError("Could not clear viewing history for this date.");
     return false;
 }
 

@@ -17,19 +17,12 @@
 
 MediaController::MediaController(Settings &s,Playlist &p,ImageLoader &i,MpvController &v,ViewerWindow &w,History &history)
     : m_settings(s),m_playlist(p),m_images(i),m_player(v),m_window(w),m_history(history) {
-    m_saveTimer.setSingleShot(true);
-    m_saveTimer.setInterval(250);
-    const auto moved = [this]{ if (m_visit) m_saveTimer.start(); };
-    connect(&w,&QWindow::xChanged,this,moved);
-    connect(&w,&QWindow::yChanged,this,moved);
-    connect(&w,&QWindow::widthChanged,this,moved);
-    connect(&w,&QWindow::heightChanged,this,moved);
-    connect(&m_saveTimer,&QTimer::timeout,this,&MediaController::saveHistoryView);
+    connect(&w,&QWindow::xChanged,this,&MediaController::captureView);
+    connect(&w,&QWindow::yChanged,this,&MediaController::captureView);
+    connect(&w,&QWindow::widthChanged,this,&MediaController::captureView);
+    connect(&w,&QWindow::heightChanged,this,&MediaController::captureView);
     connect(&history,&History::storageError,this,&MediaController::notice);
-    connect(&w,&ViewerWindow::closed,this,[this] {
-        saveHistoryView();
-        m_visit=0;
-    });
+    connect(&w,&ViewerWindow::closed,this,&MediaController::finishHistory);
     connect(&p,&Playlist::selected,this,&MediaController::select);
     connect(&i,&ImageLoader::opened,this,[this](QSize size){if (m_kind=="image") dimensions(size);});
     connect(&v,&MpvController::videoSize,this,[this](QSize size){if (m_kind=="video") dimensions(size);});
@@ -48,9 +41,7 @@ MediaController::MediaController(Settings &s,Playlist &p,ImageLoader &i,MpvContr
 }
 QString MediaController::name() const { return QFileInfo(m_path).fileName(); }
 void MediaController::select(const QString &path) {
-    saveHistoryView();
-    m_visit=0;
-    m_restoreView={};
+    m_restoreFromHistory=false;
     m_player.stop(); m_images.clear(); m_window.setMediaSize({});
     m_path=path; m_pixels={}; m_angle=0; m_error.clear(); m_busy=true;
     const QFileInfo f(path);
@@ -62,22 +53,25 @@ void MediaController::select(const QString &path) {
     else fail("This file type is not supported by this installation.");
 }
 void MediaController::fail(const QString &message) {
-    saveHistoryView();
-    m_visit=0;
     m_kind="error"; m_busy=false; m_error=message; m_player.stop(); m_images.clear();
     if (!m_window.full()) m_window.setMediaSize(QSize(392,236)*m_window.devicePixelRatio());
     emit changed();
 }
 void MediaController::dimensions(QSize size) {
+    if (m_closed) return;
     const bool first=m_busy;
-    if (first) m_angle=m_restoreView.angle;
-    m_pixels=size; m_busy=false;
+    // Keep the previous successful view until the next file actually decodes.
+    if (first) {
+        m_lastPath=m_path;
+        m_lastView=m_history.view(m_path);
+        if (m_restoreFromHistory) m_angle=m_lastView.angle;
+    }
+    m_pixels=size;
     if (m_angle%180) size.transpose();
     m_window.setMediaSize(size);
-    if (first) {
-        m_window.restoreHistoryBounds(m_restoreView.bounds);
-        m_visit=m_history.record(m_path,{m_window.historyBounds(),m_angle});
-    } else saveHistoryView();
+    if (first && m_restoreFromHistory) m_window.restoreHistoryBounds(m_lastView.bounds);
+    m_busy=false;
+    captureView();
     emit changed();
 }
 void MediaController::rotate(int turns) {
@@ -85,25 +79,30 @@ void MediaController::rotate(int turns) {
     m_angle=turns==0 ? 0 : (m_angle+turns*90+360)%360;
     dimensions(m_pixels);
 }
-void MediaController::saveHistoryView() {
-    m_saveTimer.stop();
-    m_history.updateView(m_visit,{m_window.historyBounds(),m_angle});
+void MediaController::captureView() {
+    if (m_closed || m_busy || m_lastPath.isEmpty() || m_kind=="error") return;
+    const auto bounds=m_window.historyBounds();
+    if (!bounds.isEmpty()) m_lastView.bounds=bounds;
+    m_lastView.angle=m_angle;
+}
+void MediaController::finishHistory() {
+    if (m_closed) return;
+    captureView();
+    m_closed=true;
+    if (!m_lastPath.isEmpty()) m_history.record(m_lastPath,m_lastView);
 }
 bool MediaController::openFromHistory(const QString &path) {
     if (!QFileInfo(path).isFile()) {
         emit notice("File is missing: " + path);
         return false;
     }
-    saveHistoryView();
-    const auto saved=m_history.view(path);
     m_playlist.open({path});
     // The decoder supplies the dimensions asynchronously after playlist selection.
-    m_restoreView=saved;
+    m_restoreFromHistory=true;
     return true;
 }
-void MediaController::openAllHistory() {
-    saveHistoryView();
-    const auto entries=m_history.entries();
+void MediaController::openAllHistory(const QString &day) {
+    const auto entries=m_history.entries(day);
     QStringList files;
     int skipped=0;
     for (const auto &entry : entries) {

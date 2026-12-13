@@ -1,6 +1,5 @@
 #pragma once
 #include "History.h"
-#include <QTimer>
 #include <QObject>
 #include <QSize>
 #include <QUrl>
@@ -28,9 +27,9 @@ public:
     int angle() const { return m_angle; }
     QSize pixels() const { return m_pixels; }
     bool busy() const { return m_busy; }
-    void saveHistoryView();
+    void finishHistory();
     Q_INVOKABLE bool openFromHistory(const QString &path);
-    Q_INVOKABLE void openAllHistory();
+    Q_INVOKABLE void openAllHistory(const QString &day = {});
     Q_INVOKABLE void openFiles();
     Q_INVOKABLE void drop(const QList<QUrl> &urls);
     Q_INVOKABLE void rotate(int quarterTurns);
@@ -45,6 +44,7 @@ private:
     void select(const QString &path);
     void fail(const QString &message);
     void dimensions(QSize size);
+    void captureView();
     QStringList choose(const QString &title,const QString &filter,bool multiple);
     Settings &m_settings;
     Playlist &m_playlist;
@@ -52,9 +52,10 @@ private:
     MpvController &m_player;
     ViewerWindow &m_window;
     History &m_history;
-    qint64 m_visit = 0;
-    QTimer m_saveTimer;
-    History::View m_restoreView;
+    QString m_lastPath;
+    History::View m_lastView;
+    bool m_restoreFromHistory = false;
+    bool m_closed = false;
     QString m_kind="empty", m_path, m_error;
     QSize m_pixels;
     int m_angle=0;

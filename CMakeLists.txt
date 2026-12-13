@@ -24,7 +24,7 @@ target_link_libraries(viewer PUBLIC Qt6::Quick Qt6::Widgets Qt6::Concurrent Qt6:
 if(WIN32)
     target_compile_definitions(viewer PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     target_compile_options(viewer PUBLIC /utf-8 /permissive-)
-    target_link_libraries(viewer PUBLIC dwmapi shell32 ole32)
+    target_link_libraries(viewer PUBLIC dwmapi shell32 ole32 runtimeobject)
 endif()
 file(GLOB qml_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "qml/*.qml")
 file(GLOB icons CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "assets/icons/*.svg")

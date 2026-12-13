@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 
 Window {
@@ -20,10 +21,24 @@ Window {
     palette.highlightedText: "#ffffff"
 
     ListModel { id: files }
-    function present() {
+    function reload() {
         files.clear()
         for (const entry of historyStore.entries()) files.append(entry)
+    }
+    function present() {
+        reload()
         show(); raise(); requestActivate()
+    }
+
+    component DayAction: ToolButton {
+        implicitWidth: 32; implicitHeight: 32
+        display: AbstractButton.IconOnly
+        icon.width: 17; icon.height: 17
+        Accessible.name: text
+        hoverEnabled: true
+        ToolTip.visible: hovered && !pressed
+        ToolTip.delay: 400
+        ToolTip.text: text
     }
 
     ColumnLayout {
@@ -38,21 +53,39 @@ Window {
             Item { Layout.fillWidth: true }
             Button {
                 text: "Delete all…"; flat: true; enabled: files.count > 0
-                onClicked: confirmClear.open()
+                onClicked: confirmClear.ask("")
             }
         }
-        Rectangle { Layout.fillWidth: true; height: 1; color: "#3a3c3e" }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#3a3c3e" }
         ListView {
             id: list
             Layout.fillHeight: true; Layout.fillWidth: true
             clip: true; model: files
             section.property: "day"
-            section.delegate: Label {
+            section.delegate: RowLayout {
+                id: header
                 required property string section
-                width: list.width
-                text: section; font.weight: Font.DemiBold; font.pixelSize: 12
-                leftPadding: 16; topPadding: 12; bottomPadding: 6
-                color: "#d6bd9b"
+                readonly property string dateLabel: historyStore.dayLabel(section)
+                width: list.width - 12; height: 40; spacing: 2
+                Label {
+                    Layout.fillWidth: true; Layout.leftMargin: 16
+                    text: header.dateLabel; elide: Text.ElideRight
+                    font.weight: Font.DemiBold; font.pixelSize: 12; color: "#d6bd9b"
+                }
+                DayAction {
+                    objectName: "openDay-" + header.section
+                    text: "Open all from " + header.dateLabel
+                    icon.source: "qrc:/assets/icons/open-all.svg"
+                    icon.color: "#e4be89"
+                    onClicked: { panel.close(); media.openAllHistory(header.section) }
+                }
+                DayAction {
+                    objectName: "deleteDay-" + header.section
+                    text: "Delete history for " + header.dateLabel
+                    icon.source: "qrc:/assets/icons/trash.svg"
+                    icon.color: "#efa99d"
+                    onClicked: confirmClear.ask(header.section)
+                }
             }
             delegate: RowLayout {
                 id: row
@@ -104,15 +137,50 @@ Window {
                 }
             }
             ScrollBar.vertical: ScrollBar {}
-            Label { anchors.centerIn: parent; visible: files.count === 0; text: "No viewing history" }
+            Column {
+                anchors.centerIn: parent; visible: files.count === 0; spacing: 6
+                width: parent.width - 32
+                Label { anchors.horizontalCenter: parent.horizontalCenter; text: "No viewing history" }
+                Label {
+                    width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                    text: "When you close a window, its last photo or video appears here."
+                    font.pixelSize: 12; color: "#b7b6b3"
+                }
+            }
         }
     }
     Dialog {
-        id: confirmClear
+        id: confirmClear; objectName: "confirmClear"
+        property string day
+        function ask(dateKey) {
+            day = dateKey
+            open()
+        }
         anchors.centerIn: parent; modal: true
-        title: "Delete all viewing history?"
-        standardButtons: Dialog.Cancel | Dialog.Yes
-        onAccepted: { if (historyStore.clear()) files.clear() }
+        width: Math.min(340, panel.width - 24)
+        title: day ? "Delete history for this date?" : "Delete all viewing history?"
+        Label {
+            width: confirmClear.availableWidth; wrapMode: Text.WordWrap
+            text: (confirmClear.day ? historyStore.dayLabel(confirmClear.day) + "\n\n" : "")
+                + "Your media files will stay on disk."
+        }
+        footer: DialogButtonBox {
+            Button {
+                objectName: "deleteHistory"
+                text: "Delete history"; palette.buttonText: "#efa99d"
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            Button {
+                objectName: "cancelDelete"
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+        }
+        onAccepted: {
+            if (day) {
+                if (historyStore.clearDay(day)) panel.reload()
+            } else if (historyStore.clear()) files.clear()
+        }
     }
     Shortcut { sequence: "Esc"; enabled: !confirmClear.visible; onActivated: panel.close() }
 }

@@ -11,12 +11,13 @@ public:
     ~History() override;
 
     QString databasePath() const { return m_db.databaseName(); }
-    struct View { QRect bounds; int angle = 0; };
+    struct View { QRect bounds; int angle = 0; qint64 visit = 0; };
     qint64 record(const QString &path, View view);
-    void updateView(qint64 visit, View view);
     View view(const QString &path) const;
-    Q_INVOKABLE QVariantList entries() const;
+    Q_INVOKABLE QVariantList entries(const QString &day = {}) const;
+    Q_INVOKABLE QString dayLabel(const QString &day) const;
     Q_INVOKABLE bool remove(const QString &path);
+    Q_INVOKABLE bool clearDay(const QString &day);
     Q_INVOKABLE bool clear();
 
 signals:

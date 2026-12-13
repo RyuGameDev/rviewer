@@ -21,10 +21,8 @@
 namespace {
 QString sample(const char *name) { return QDir(QStringLiteral(RV_MEDIA_DIR)).filePath(QString::fromUtf8(name)); }
 QImage displayed(Session &s) {
-    // Grabbing the desktop region also works for translucent layered windows on Windows.
-    QScreen *screen=s.window->screen();
-    const auto origin=s.window->mapToGlobal(QPoint())-screen->geometry().topLeft();
-    return screen->grabWindow(0,origin.x(),origin.y(),s.window->width(),s.window->height()).toImage();
+    // Sample the viewer's rendered scene even if a tooltip or another window covers it.
+    return s.window->grabWindow();
 }
 bool ready(Session &s, const QString &kind) {
     const bool finished = QTest::qWaitFor([&]{return s.media.kind()=="error" ||
@@ -32,12 +30,32 @@ bool ready(Session &s, const QString &kind) {
     if (s.media.kind()=="error") qWarning().noquote()<<s.media.error();
     return finished && s.media.kind()==kind && !s.media.busy() && (kind!="video" || s.player.loaded());
 }
+QSqlDatabase historyDatabase(const History &history) {
+    for (const auto &name : QSqlDatabase::connectionNames()) {
+        if (!QSqlDatabase::contains(name)) continue;
+        const auto db=QSqlDatabase::database(name);
+        if (db.databaseName()==history.databasePath()) return db;
+    }
+    return {};
+}
+QQuickItem *visibleItem(QQuickItem *root, const QString &name) {
+    if (!root->isVisible()) return nullptr;
+    if (root->objectName()==name) return root;
+    for (auto *child : root->childItems())
+        if (auto *match=visibleItem(child,name)) return match;
+    return nullptr;
+}
 }
 class ViewerTests : public QObject {
     Q_OBJECT
 private:
     QTemporaryDir temp;
     std::unique_ptr<Session> s;
+    const QPoint originalCursor=QCursor::pos();
+    void parkCursor() {
+        // Avoid hovering a video control or a compact History button while sampling pixels.
+        QCursor::setPos(s->window->screen()->availableGeometry().topLeft()+QPoint(12,12));
+    }
 private slots:
     void initTestCase() {
         QVERIFY(temp.isValid());
@@ -46,6 +64,7 @@ private slots:
         s=std::make_unique<Session>(temp.path());
         s->settings.set("hwdec","no"); s->settings.set("autoplay",false);
         QVERIFY(s->show()); QVERIFY(QTest::qWaitForWindowExposed(s->window.get()));
+        parkCursor();
         s->window->requestActivate();
         QVERIFY(s->window->flags().testFlag(Qt::FramelessWindowHint));
     }
@@ -313,8 +332,8 @@ private slots:
         s->player.setVolume(33); QTRY_COMPARE(s->player.volume(),33.);
         s->player.toggleMute(); QTRY_VERIFY(s->player.muted()); s->player.toggleMute();
         s->player.setSpeed(1.5); QTRY_COMPARE(s->player.speed(),1.5);
-        QCursor::setPos(s->window->mapToGlobal(QPoint(4,4)));
-        QTest::mouseMove(s->window.get(),QPoint(4,4));
+        QCursor::setPos(s->window->mapToGlobal(QPoint(1,1)));
+        QTest::mouseMove(s->window.get(),QPoint(1,1));
         QTest::keyClick(s->window.get(),Qt::Key_Space); QTRY_VERIFY(!s->player.paused());
         const bool hidden=QTest::qWaitFor([&]{return !strip->isEnabled();},3000);
         QVERIFY2(hidden,qPrintable(QString("awake=%1 held=%2 hovered=%3 paused=%4")
@@ -325,8 +344,14 @@ private slots:
         s->player.togglePause(); QTRY_VERIFY(s->player.paused());
         auto *timeline=s->window->rootObject()->findChild<QQuickItem *>("timeline");
         QVERIFY(timeline && timeline->isEnabled());
-        const QPoint position=timeline->mapToScene({timeline->width()*.25,timeline->height()/2}).toPoint();
+        // The slider maps time to the handle's center. Its padding matters on high-DPI screens.
+        auto *handle=timeline->property("handle").value<QQuickItem *>();
+        QVERIFY(handle);
+        const auto start=timeline->property("leftPadding").toReal()+handle->width()/2;
+        const auto range=timeline->property("availableWidth").toReal()-handle->width();
+        const QPoint position=timeline->mapToScene({start+range*.25,timeline->height()/2}).toPoint();
         QTest::mouseClick(s->window.get(),Qt::LeftButton,Qt::NoModifier,position);
+        parkCursor();
         QTRY_VERIFY_WITH_TIMEOUT(std::abs(s->player.position()-12)<2,3000);
         QCOMPARE(s->window->geometry(),geom);
         s->settings.set("rememberPosition",true);
@@ -350,7 +375,8 @@ private slots:
         auto *prev=root->findChild<QQuickItem *>("previousMedia");
         auto *next=root->findChild<QQuickItem *>("nextMedia");
         QVERIFY(play && prev && next);
-        for (QSize size : {QSize(640,360),QSize(429,240),QSize(188,100),QSize(112,63),QSize(60,32),QSize(500,280)}) {
+        const auto wide=QSize(640,360).boundedTo(window->screen()->availableGeometry().size());
+        for (QSize size : {wide,QSize(429,240),QSize(188,100),QSize(112,63),QSize(60,32),QSize(500,280)}) {
             window->resize(size);
             QTRY_VERIFY(std::abs(play->mapToScene(play->boundingRect().center()).x()-size.width()/2.)<=1);
             for (auto *button : {prev,play,next}) {
@@ -380,19 +406,17 @@ private slots:
         const QRect saved=window->geometry();
         QTest::keyClick(window,Qt::Key_Right); QVERIFY(ready(*s,"image"));
         History reader(temp.path());
-        QCOMPARE(reader.entries().size(),2);
-        QCOMPARE(reader.entries().first().toMap()["path"].toString(),photo);
-        QVERIFY(!reader.entries().first().toMap()["day"].toString().isEmpty());
-        QCOMPARE(reader.view(clip).bounds,saved);
+        QVERIFY(reader.entries().isEmpty());
+        const auto visit=reader.record(clip,{saved,90});
+        QVERIFY(visit);
         QVERIFY(s->media.openFromHistory(clip)); QVERIFY(ready(*s,"video"));
         QCOMPARE(window->geometry(),saved); QCOMPARE(s->media.angle(),90);
-        QCOMPARE(reader.entries().size(),2);
-        QCOMPARE(reader.entries().first().toMap()["path"].toString(),clip);
+        QCOMPARE(reader.view(clip).visit,visit);
         QTest::keyClick(window,Qt::Key_Up,Qt::AltModifier);
         QTRY_COMPARE(s->media.angle(),0);
+        QCOMPARE(reader.view(clip).angle,90);
         QVERIFY(reader.remove(clip));
-        s->media.saveHistoryView(); QCOMPARE(reader.entries().size(),1);
-        QVERIFY(reader.clear()); QVERIFY(s->history.entries().isEmpty());
+        QVERIFY(s->history.entries().isEmpty());
         s->playlist.open({sample("rotated.mov")}); QVERIFY(ready(*s,"video"));
         window->fit();
         const auto encodedOrientation=window->size();
@@ -400,6 +424,118 @@ private slots:
         QTRY_COMPARE(window->size(),encodedOrientation.transposed());
         QTest::keyClick(window,Qt::Key_Up,Qt::AltModifier);
         QTRY_COMPARE(window->size(),encodedOrientation);
+    }
+    void historyOnClose() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        History reader(dir.path());
+        const auto image=sample("bands.jpg"), photo=sample("portrait.png"), clip=sample("avc.mp4");
+        qint64 visit=0;
+        {
+            Session first(dir.path()), second(dir.path());
+            QVERIFY(first.show()); QVERIFY(second.show());
+            first.playlist.open({image,clip,photo}); QVERIFY(ready(first,"image"));
+            first.playlist.step(1); QVERIFY(ready(first,"video"));
+            first.playlist.step(1); QVERIFY(ready(first,"image"));
+            first.media.rotate(1);
+            first.window->setGeometry(40,70,256,144);
+            const auto bounds=first.window->geometry();
+            second.playlist.open({clip}); QVERIFY(ready(second,"video"));
+            QVERIFY(reader.entries().isEmpty());
+            // A failed selection must not replace the last successfully displayed item.
+            first.playlist.open({dir.filePath("missing.png")});
+            QCOMPARE(first.media.kind(),QString("error"));
+            QVERIFY(first.window->close());
+            QCOMPARE(reader.entries().size(),1);
+            const auto saved=reader.view(photo);
+            QCOMPARE(saved.bounds,bounds); QCOMPARE(saved.angle,90);
+            visit=saved.visit;
+            QVERIFY(visit);
+            // Leave the second window open to exercise the shutdown fallback.
+        }
+        QCOMPARE(reader.entries().size(),2);
+        QCOMPARE(reader.view(photo).visit,visit);
+        QVERIFY(reader.view(clip).visit);
+        QVERIFY(!reader.view(image).visit);
+        {
+            Session reopened(dir.path());
+            QVERIFY(reopened.show());
+            QVERIFY(reopened.media.openFromHistory(photo)); QVERIFY(ready(reopened,"image"));
+            QCOMPARE(reopened.media.angle(),90);
+            QVERIFY(reader.remove(photo));
+            QVERIFY(reopened.window->close());
+        }
+        QCOMPARE(reader.entries().size(),1);
+        QCOMPARE(reader.entries().first().toMap()["path"].toString(),clip);
+        s->window->requestActivate();
+    }
+    void historyDayActions() {
+        History history(temp.path());
+        QVERIFY(history.clear());
+        const QDate date(2026,11,1);
+        const auto day=date.toString(Qt::ISODate);
+        const auto start=date.startOfDay().toMSecsSinceEpoch();
+        const auto end=date.addDays(1).startOfDay().toMSecsSinceEpoch();
+        const auto image=sample("bands.jpg"), photo=sample("portrait.png"), after=sample("shape.svg");
+        const auto db=historyDatabase(history);
+        QVERIFY(db.isOpen());
+        const auto seed=[&](const QString &path,qint64 time) {
+            QSqlQuery q(db);
+            q.prepare("UPDATE history SET viewed=? WHERE visit=?");
+            q.addBindValue(time);
+            q.addBindValue(history.record(path,{}));
+            return q.exec() && q.numRowsAffected()==1;
+        };
+        QVERIFY(seed(temp.filePath("missing.png"),start-1));
+        QVERIFY(seed(image,start));
+        QVERIFY(seed(photo,end-1));
+        QVERIFY(seed(after,end));
+        QVERIFY(!history.clearDay(""));
+        QVERIFY(!history.clearDay("invalid"));
+        QCOMPARE(history.entries().size(),4);
+        const auto entries=history.entries(day);
+        QCOMPARE(entries.size(),2);
+        QCOMPARE(entries.first().toMap()["path"].toString(),photo);
+        QCOMPARE(entries.last().toMap()["path"].toString(),image);
+        QCOMPARE(entries.last().toMap()["day"].toString(),day);
+        QVERIFY(!history.dayLabel(day).isEmpty());
+
+        QQuickWindow *panel=nullptr;
+        for (auto *window : QGuiApplication::topLevelWindows())
+            if (window->title()=="Viewing history" && window->transientParent()==s->window.get())
+                panel=qobject_cast<QQuickWindow *>(window);
+        QVERIFY(panel);
+        QVERIFY(QMetaObject::invokeMethod(panel,"present"));
+        QVERIFY(QTest::qWaitForWindowExposed(panel));
+        const auto click=[&](const QString &name) {
+            QQuickItem *item=nullptr;
+            QTRY_VERIFY((item=visibleItem(panel->contentItem(),name)));
+            QTest::mouseClick(panel,Qt::LeftButton,Qt::NoModifier,
+                              item->mapToScene(item->boundingRect().center()).toPoint());
+        };
+        auto *confirm=panel->findChild<QObject *>("confirmClear");
+        QVERIFY(confirm);
+        click("deleteDay-"+day);
+        QTRY_VERIFY(confirm->property("visible").toBool());
+        QCOMPARE(confirm->property("day").toString(),day);
+        click("cancelDelete");
+        QTRY_VERIFY(!confirm->property("visible").toBool());
+        QCOMPARE(history.entries().size(),4);
+        click("deleteDay-"+day);
+        QTRY_VERIFY(confirm->property("visible").toBool());
+        click("deleteHistory");
+        QCOMPARE(history.entries().size(),2);
+        QVERIFY(history.entries(day).isEmpty());
+        QVERIFY(QFileInfo::exists(image)); QVERIFY(QFileInfo::exists(photo));
+        QTRY_VERIFY(!visibleItem(panel->contentItem(),"deleteDay-"+day));
+        QSignalSpy notices(&s->media,&MediaController::notice);
+        click("openDay-"+date.addDays(1).toString(Qt::ISODate));
+        QTRY_VERIFY(!panel->isVisible());
+        QVERIFY(ready(*s,"image"));
+        QCOMPARE(s->media.path(),after);
+        QVERIFY(notices.isEmpty()); // The missing file belongs to another date.
+        QVERIFY(history.clear());
+        s->window->requestActivate();
     }
     void historyThumbnails() {
         QTemporaryDir directory;
@@ -416,13 +552,8 @@ private slots:
             QVERIFY(thumbnail.pixelColor(thumbnail.width()/2,thumbnail.height()*3/4).blue()>140);
         }
         const auto count=[&] {
-            for (const auto &name : QSqlDatabase::connectionNames()) {
-                const auto db=QSqlDatabase::database(name);
-                if (db.databaseName()!=history.databasePath()) continue;
-                QSqlQuery q("SELECT count(*) FROM history_thumbnails",db);
-                if (q.next()) return q.value(0).toInt();
-            }
-            return -1;
+            QSqlQuery q("SELECT count(*) FROM history_thumbnails",historyDatabase(history));
+            return q.next() ? q.value(0).toInt() : -1;
         };
         QCOMPARE(count(),2);
         QVERIFY(history.remove(image)); QCOMPARE(count(),1);
@@ -519,7 +650,7 @@ private slots:
             QCOMPARE(int(SendMessageW(hwnd,WM_NCHITTEST,0,MAKELPARAM(p.x,p.y))),p.hit);
     }
 #endif
-    void cleanupTestCase() { s.reset(); }
+    void cleanupTestCase() { s.reset(); QCursor::setPos(originalCursor); }
 };
 int main(int argc,char **argv) {
     configureGraphics(); QApplication app(argc,argv); std::setlocale(LC_NUMERIC,"C");

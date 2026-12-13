@@ -92,9 +92,19 @@ If you provide Qt 6.8+ (`Core`, `Gui`, `Quick`, `Widgets`, `Concurrent`, `QuickC
 - Right-click for file location, path copying, window commands, settings, tracks, subtitles and speed. An external SRT or ASS file can also be dropped onto a playing video.
 - After installation, select RViewer through Explorer's **Open with** or **Settings → Apps → Default apps**. The installer defaults to the current user. The all-users installation option requests elevation.
 
-Choose **History** below **Open files…** on the start screen or in the upper-right corner while viewing media. In a small window, look for the clock with a backward arrow. In compact video windows it sits at the left of the playback controls. Files are grouped by their most recent viewing date. Each row shows a small photo or video frame. Thumbnails are generated locally as you browse the list and removed with their history entries. Select one to restore its window position, size and rotation. **Open all** restores each file in its own window. Use **×** to forget one file or **Delete all…** to clear the list.
-
 The complete keyboard reference is in [SHORTCUTS.md](SHORTCUTS.md).
+
+## Viewing history
+
+Each window saves only the last photo or video it successfully displayed when you close it. Browsing through a folder leaves intermediate files out of history. Each file has one entry, grouped by the local date you last closed it.
+
+Choose **History** below **Open files…** on the start screen or in the upper-right corner while viewing media. In compact windows, look for the clock with a backward arrow. In compact video windows it sits at the left of the playback controls.
+
+- Select an entry to restore its window position, size and rotation. Use **×** to remove that entry.
+- Beside a date, the overlapping windows icon opens that day's files in separate windows. The trash icon asks you to confirm clearing just that day's history.
+- At the top, **Open all** and **Delete all…** apply to every date.
+
+Removing history clears the selected records and their locally generated thumbnails. Your media files stay on disk.
 
 ## Media and preferences
 
